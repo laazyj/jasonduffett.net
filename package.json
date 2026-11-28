@@ -50,6 +50,7 @@
     "@eslint/markdown": "^8.0.3",
     "@nx/js": "24.0.6",
     "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.1",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",
@@ -58,6 +59,7 @@
     "stylelint": "^18.0.0",
     "stylelint-config-standard": "^41.0.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.72.2",
+    "vitest": "^5.0.0"
   }
 }
