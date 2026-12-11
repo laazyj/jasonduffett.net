@@ -158,11 +158,20 @@ describe("app synthesis", () => {
       expect(role.ManagedPolicyArns).toBeUndefined();
     });
 
+    // Swept across every stack, so a federated role added anywhere in the app
+    // fails here rather than only showing up as a snapshot diff.
     it("has no other role that GitHub can assume", () => {
-      const federated = Object.values(roles)
-        .filter((r) => JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes("Federated"))
-        .map((r) => r.Properties.RoleName);
-      expect(federated.sort()).toEqual(["GitHubActionsDeployRole", "GitHubActionsDiffRole"]);
+      const federated = STACK_NAMES.flatMap((name) =>
+        Object.values(stackTemplate(app, name).findResources("AWS::IAM::Role") as typeof roles)
+          .filter((r) =>
+            JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes("Federated"),
+          )
+          .map((r) => `${name}/${String(r.Properties.RoleName)}`),
+      );
+      expect(federated.sort()).toEqual([
+        "JasonDuffettNetCiOidcStack/GitHubActionsDeployRole",
+        "JasonDuffettNetCiOidcStack/GitHubActionsDiffRole",
+      ]);
     });
 
     it("attaches no separate IAM policies to the CI roles", () => {
@@ -186,7 +195,7 @@ describe("app synthesis", () => {
       // of the deploy without this test noticing.
       expect(
         app.node.children
-          .filter((c) => c instanceof Stack)
+          .filter((c) => Stack.isStack(c))
           .map((s) => s.node.id)
           .sort(),
       ).toEqual([...STACK_NAMES].sort());
