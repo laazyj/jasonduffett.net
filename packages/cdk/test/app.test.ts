@@ -1,4 +1,4 @@
-import { Stack, type App } from "aws-cdk-lib";
+import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { constraints } from "@composurecdk/cloudformation";
 
 import { buildApp, type SubsiteKey } from "../src/app.js";
+import { addCiOidc } from "../src/stacks/ci-oidc-stack.js";
 import { HEALTH_CHECK_REGIONS } from "../src/system.js";
 
 const STACK_NAMES = [
@@ -88,7 +89,7 @@ describe("app synthesis", () => {
     // what it may do, must fail here and be argued for in review, not just show
     // up as a snapshot diff.
     const GITHUB = "token.actions.githubusercontent.com";
-    const lookupRole = "arn:aws:iam::*:role/cdk-hnb659fds-lookup-role-*";
+    const lookupRole = "arn:aws:iam::111111111111:role/cdk-hnb659fds-lookup-role-*";
 
     let roles: Record<string, { Properties: Record<string, unknown> }>;
     let providerRef: { Ref: string };
@@ -139,9 +140,9 @@ describe("app synthesis", () => {
       );
       expect(role.Policies).toEqual(
         assumeOnly("AssumeCdkBootstrapRoles", [
-          "arn:aws:iam::*:role/cdk-hnb659fds-deploy-role-*",
-          "arn:aws:iam::*:role/cdk-hnb659fds-file-publishing-role-*",
-          "arn:aws:iam::*:role/cdk-hnb659fds-image-publishing-role-*",
+          "arn:aws:iam::111111111111:role/cdk-hnb659fds-deploy-role-*",
+          "arn:aws:iam::111111111111:role/cdk-hnb659fds-file-publishing-role-*",
+          "arn:aws:iam::111111111111:role/cdk-hnb659fds-image-publishing-role-*",
           lookupRole,
         ]),
       );
@@ -178,6 +179,20 @@ describe("app synthesis", () => {
       const template = stackTemplate(app, "JasonDuffettNetCiOidcStack");
       template.resourceCountIs("AWS::IAM::Policy", 0);
       template.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
+    });
+
+    // Without an account in the env, the ARNs must still name this account
+    // (via `AWS::AccountId`), never fall back to a `*` account.
+    it("scopes the bootstrap-role ARNs to this account in an env-agnostic synth", () => {
+      const stack = new Stack(new App(), "EnvAgnosticCiOidc");
+      addCiOidc(stack, { githubOwner: "laazyj", githubRepo: "jasonduffett.net" });
+      const policies = Object.values(
+        Template.fromStack(stack).findResources("AWS::IAM::Role") as typeof roles,
+      ).flatMap((r) => (r.Properties.Policies ?? []) as { PolicyDocument: unknown }[]);
+      const rendered = JSON.stringify(policies);
+      expect(rendered).toContain("cdk-hnb659fds-lookup-role-*");
+      expect(rendered).toContain('{"Ref":"AWS::AccountId"}');
+      expect(rendered).not.toContain("arn:aws:iam::*");
     });
 
     // The pipeline's role must not redeploy its own trust policy, so the cdk
