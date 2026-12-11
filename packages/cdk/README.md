@@ -1,12 +1,13 @@
 # `@jasonduffett-net/cdk`
 
 AWS CDK app that owns the domain, DNS, certificate, CDN, S3 bucket, alarms,
-and CI deploy role for [jasonduffett.net](https://jasonduffett.net).
+and CI roles for [jasonduffett.net](https://jasonduffett.net).
 
 This is the **worked composureCDK example** that the rest of the repo exists
 to demonstrate. It composes one logical "system" out of independent builders
 and routes those builders across five CloudFormation stacks (two regions) so
-the whole thing deploys as one `cdk deploy --all`.
+the application deploys as one `cdk deploy` (the standalone CI OIDC stack is
+deployed by hand; see the root README's CI bootstrap).
 
 ## Composition map
 
@@ -35,7 +36,7 @@ The composition lives in [`src/system.ts`](./src/system.ts) under the single
 | [`src/app.ts`](./src/app.ts)                                   | Entry point. Builds the `App`, the apex stacks, each subsite's stacks, and the CI OIDC stack. Top-of-file `CONFIG` is the only place to edit when forking.        |
 | [`src/system.ts`](./src/system.ts)                             | The composition root — the `compose(...)` call that wires every builder.                                                                                          |
 | [`src/subsite.ts`](./src/subsite.ts)                           | One reusable `compose(...)` graph per subsite (`clara.`, `naomi.`): own zone, cert, bucket, distribution, health check and alert topics.                          |
-| [`src/stacks/ci-oidc-stack.ts`](./src/stacks/ci-oidc-stack.ts) | Standalone OIDC provider + GitHub Actions deploy role.                                                                                                            |
+| [`src/stacks/ci-oidc-stack.ts`](./src/stacks/ci-oidc-stack.ts) | Standalone OIDC provider + GitHub Actions deploy role (`main`) and read-only diff role (PRs).                                                                     |
 | [`src/redirect-function.ts`](./src/redirect-function.ts)       | The CloudFront viewer-request function source itself: `www`→apex, old-URL 301s, directory→index rewrite. Only the string between the backticks ships to the edge. |
 | [`src/redirects.ts`](./src/redirects.ts)                       | Synth-time loader and validator for `redirects.json`. Not deployed to CloudFront.                                                                                 |
 | [`src/zone-records.ts`](./src/zone-records.ts)                 | DNS records for the zone (mail, DKIM, verification tokens). Apex and `www` ALIASes are added in `system.ts` because they depend on the CloudFront distribution.   |
@@ -108,7 +109,7 @@ Two test files:
 
 - [`test/app.test.ts`](./test/app.test.ts) — synthesises every stack, snapshots
   the CloudFormation, and adds functional assertions for invariants that
-  must hold regardless of refactors (OIDC trust policy, certificate SANs,
+  must hold regardless of refactors (CI role trust and permissions, certificate SANs,
   budget limit, alarm coverage, ASCII-only template text).
 - [`test/redirects.test.ts`](./test/redirects.test.ts) — validates the shape
   of [`redirects.json`](./redirects.json) at build time, so bad data fails
