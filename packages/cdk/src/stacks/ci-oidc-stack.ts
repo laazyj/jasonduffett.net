@@ -17,63 +17,93 @@ export interface CiOidcOptions {
 
 const DEFAULT_CDK_QUALIFIER = "hnb659fds";
 
+/**
+ * Two roles, one per trust level:
+ *
+ * - `GitHubActionsDeployRole` deploys. Only workflows running on `main` (merged,
+ *   reviewed code) may assume it.
+ * - `GitHubActionsDiffRole` previews. Pull-request workflows run unreviewed code
+ *   (the PR's own workflow file, build and dependency install scripts), so this
+ *   role can only reach CDK's read-only lookup role: enough for a template diff,
+ *   nothing that can change the account.
+ *
+ * Keep the PR subject off the deploy role. The `cdk-diff` job's author gate lives
+ * in a workflow file the PR itself can edit, so it is not a security boundary.
+ */
 export function addCiOidc(stack: Stack, options: CiOidcOptions): void {
   const qualifier = options.cdkBootstrapQualifier ?? DEFAULT_CDK_QUALIFIER;
+  const { githubOwner: owner, githubRepo: repo } = options;
+  const bootstrapRole = (kind: string) => `arn:aws:iam::*:role/cdk-${qualifier}-${kind}-role-*`;
 
   // Don't rename this id: it would replace the account-singleton OIDC provider.
   const { provider } = githubActions.provider().build(stack, "GithubOidcProvider");
 
-  // Subject-claim allowlist scopes role assumption to this exact repo. Forks
-  // run workflows under their own `repo:<fork>/<name>:*` namespace, so they
-  // cannot mint a token that satisfies these conditions even though the OIDC
-  // provider is account-wide.
-  const principal = githubActions.principal({
-    owner: options.githubOwner,
-    repo: options.githubRepo,
-    provider,
-    subjects: [githubActions.Subject.branch("main"), githubActions.Subject.pullRequest()],
-  });
+  // The subject claims scope each role to this exact repo. Other repos mint
+  // tokens under their own `repo:<owner>/<name>:*` namespace. Pull requests from
+  // forks do run in this repo's namespace, but GitHub withholds `id-token: write`
+  // from them, so they cannot mint a token at all.
+  const principal = (subject: githubActions.SubjectFactory) =>
+    githubActions.principal({ owner, repo, provider, subjects: [subject] });
 
-  // The role's only direct permission is to assume CDK's bootstrap roles in
-  // any region of this account. Those roles are the actual permission boundary
-  // for deploys; this design matches CDK's intended OIDC pattern and keeps the
-  // long-lived role's blast radius limited to "do CDK things".
-  //
-  // `at()` pins the role's construct id, so its logical ID matches a
-  // standalone build rather than gaining a `compose()` prefix. The role has a
-  // fixed physical name, so a logical-ID change would fail the deploy.
+  // `at()` pins each role's construct id, so its logical ID matches a
+  // standalone build rather than gaining a `compose()` prefix. The roles have
+  // fixed physical names, so a logical-ID change would fail the deploy.
   compose(
     {
-      role: at(
+      deployRole: at(
         "GitHubActionsDeployRole",
         createRoleBuilder()
           .roleName("GitHubActionsDeployRole")
-          .assumedBy(principal)
-          .description(
-            `GitHub Actions deploy role for ${options.githubOwner}/${options.githubRepo}.`,
-          )
+          .assumedBy(principal(githubActions.Subject.branch("main")))
+          .description(`GitHub Actions deploy role for ${owner}/${repo}.`)
+          // The role's only direct permission is to assume CDK's bootstrap
+          // roles in any region of this account. Those roles are the actual
+          // permission boundary for deploys; this matches CDK's intended OIDC
+          // pattern.
           .addInlinePolicyStatements("AssumeCdkBootstrapRoles", [
             createStatementBuilder()
               .allow()
               .actions(["sts:AssumeRole"])
               .resources([
-                `arn:aws:iam::*:role/cdk-${qualifier}-deploy-role-*`,
-                `arn:aws:iam::*:role/cdk-${qualifier}-file-publishing-role-*`,
-                `arn:aws:iam::*:role/cdk-${qualifier}-image-publishing-role-*`,
-                `arn:aws:iam::*:role/cdk-${qualifier}-lookup-role-*`,
+                bootstrapRole("deploy"),
+                bootstrapRole("file-publishing"),
+                bootstrapRole("image-publishing"),
+                bootstrapRole("lookup"),
               ]),
           ]),
       ),
+      diffRole: at(
+        "GitHubActionsDiffRole",
+        createRoleBuilder()
+          .roleName("GitHubActionsDiffRole")
+          .assumedBy(principal(githubActions.Subject.pullRequest()))
+          .description(`GitHub Actions read-only cdk diff role for ${owner}/${repo} pull requests.`)
+          // Lookup role only: it is read-only (and denied kms:Decrypt), and it
+          // is what a template-only `cdk diff` reads the deployed templates
+          // with. Never add the deploy or publishing roles here.
+          .addInlinePolicyStatements("AssumeCdkLookupRole", [
+            createStatementBuilder()
+              .allow()
+              .actions(["sts:AssumeRole"])
+              .resources([bootstrapRole("lookup")]),
+          ]),
+      ),
     },
-    { role: [] },
+    { deployRole: [], diffRole: [] },
   )
     .afterBuild(
       outputs({
         GitHubActionsDeployRoleArn: {
-          value: ref<RoleBuilderResult>("role")
+          value: ref<RoleBuilderResult>("deployRole")
             .get("role")
             .map((r) => r.roleArn),
           description: "Set as the GitHub Actions secret `AWS_DEPLOY_ROLE_ARN`.",
+        },
+        GitHubActionsDiffRoleArn: {
+          value: ref<RoleBuilderResult>("diffRole")
+            .get("role")
+            .map((r) => r.roleArn),
+          description: "Set as the GitHub Actions secret `AWS_DIFF_ROLE_ARN`.",
         },
       }),
     )

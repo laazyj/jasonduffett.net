@@ -73,8 +73,10 @@ CDK (`cdk:*`) — each runs build + site build first via Nx's task graph:
 
 - `npm run cdk:synth` — render CloudFormation for all stacks.
 - `npm run cdk:diff` — preview changes for all stacks.
-- `npm run cdk:deploy` — deploy **all** stacks. Default for simplicity; review the
-  per-stack snapshot diffs under `packages/cdk/test/__snapshots__/` first.
+- `npm run cdk:deploy` — deploy every application stack (not
+  `JasonDuffettNetCiOidcStack`, which is deployed by hand; see
+  [CI bootstrap](#ci-bootstrap-one-time)). Review the per-stack snapshot diffs under
+  `packages/cdk/test/__snapshots__/` first.
 - `npm run cdk:deploy:stack -- <StackName>` — escape hatch for a single stack
   (e.g. `npm run cdk:deploy:stack -- JasonDuffettNetDnsStack`).
 - `npm run cdk:test` — run cdk unit + snapshot tests.
@@ -196,7 +198,7 @@ export GA_MEASUREMENT_ID=G-XXXXXXXXXX
 npm run site:build   # build site content
 npm run cdk:synth    # render CloudFormation
 npm run cdk:diff     # preview changes
-npm run cdk:deploy   # apply (all stacks)
+npm run cdk:deploy   # apply (application stacks)
 ```
 
 After the first deploy, AWS sends one confirmation email per topic (us-east-1 and
@@ -241,13 +243,13 @@ npx cdk bootstrap aws://$ACCOUNT/us-east-1   # Cert stack (CloudFront requiremen
   commit is what's deployed).
 - **`.github/workflows/deploy.yml`** — runs on push to `main`: full verify, fresh
   `site:build` (with `GITHUB_SHA` baked into a `<meta name="build-sha">` tag),
-  `cdk deploy --all`, post-deploy smoke test (`packages/cdk/scripts/smoke-test.mjs`),
+  `cdk deploy` of the application stacks, post-deploy smoke test (`packages/cdk/scripts/smoke-test.mjs`),
   redirect compatibility check, and IndexNow ping. A failure on any step fails the
   workflow; GitHub emails the repo owner by default.
 
 Both workflows authenticate to AWS via OpenID Connect — there are no long-lived AWS
-keys in GitHub. The OIDC provider and the deploy role are managed as a CDK stack
-(`JasonDuffettNetCiOidcStack`) so the trust policy lives in source control.
+keys in GitHub. The OIDC provider and the CI roles are managed as a CDK stack
+(`JasonDuffettNetCiOidcStack`) so the trust policies live in source control.
 
 ### CI bootstrap (one-time)
 
@@ -258,10 +260,13 @@ OIDC stack locally:
 ALERT_EMAIL=you@example.com npm run cdk:deploy:stack -- JasonDuffettNetCiOidcStack
 ```
 
-The stack outputs `GitHubActionsDeployRoleArn`. Configure GitHub:
+The stack outputs `GitHubActionsDeployRoleArn` and `GitHubActionsDiffRoleArn`. CI never
+deploys this stack (it holds CI's own trust policy), so rerun the command above by hand
+whenever `packages/cdk/src/stacks/ci-oidc-stack.ts` changes. Configure GitHub:
 
 - **Repository secrets** (Settings → Secrets and variables → Actions → Secrets):
-  - `AWS_DEPLOY_ROLE_ARN` — the role ARN from the stack output.
+  - `AWS_DEPLOY_ROLE_ARN` — the `GitHubActionsDeployRoleArn` stack output.
+  - `AWS_DIFF_ROLE_ARN` — the `GitHubActionsDiffRoleArn` stack output.
   - `ALERT_EMAIL` — same address used for the alarm topics.
   - `INDEXNOW_KEY` — the IndexNow key (matches `packages/site/static/<key>.txt`).
 - **Repository variables** (same page → Variables tab):
@@ -271,9 +276,20 @@ The stack outputs `GitHubActionsDeployRoleArn`. Configure GitHub:
 - **Branch protection on `main`** (Settings → Branches): require a pull request before
   merging and require the `verify` status check to pass.
 
-The deploy role's trust policy is restricted to `repo:laazyj/jasonduffett.net:*` — forks
-run workflows under their own OIDC namespace and cannot assume the role, so making the
-repository public does not expand who can deploy.
+There are two roles, one per trust level, and each trusts one exact subject claim:
+
+- `GitHubActionsDeployRole` trusts only `repo:laazyj/jasonduffett.net:ref:refs/heads/main`
+  and may assume CDK's deploy, publishing and lookup roles. Only `deploy.yml` uses it.
+- `GitHubActionsDiffRole` trusts only `repo:laazyj/jasonduffett.net:pull_request` and may
+  assume only CDK's read-only lookup role. `pr.yml` uses it, with a template-only diff (a
+  change-set diff needs the deploy role).
+
+PR jobs run unreviewed code: the PR's own copy of `pr.yml` (so the author gate on
+`cdk-diff` is not a boundary), its build, and its dependencies' install scripts. So never
+give the PR subject anything that can write. Other repositories mint tokens under their
+own subject, and GitHub gives fork PRs no OIDC token, so making the repository public
+does not expand who can deploy. `packages/cdk/test/app.test.ts` pins both policies
+exactly.
 
 ## Domain delegation
 
