@@ -36,12 +36,6 @@ export const builtSheetPage = new URL("dist/sheet/index.html", packageDir);
 
 export const builtAssetsDir = new URL("dist/assets/", packageDir);
 
-// The stylesheet that declares the sheet's @font-face families. Read rather
-// than listed, so swapping a family cannot leave a check asserting the
-// departed one — and read from what the page *asks for*, not from the fonts
-// directory, so a missing file is a fault rather than a lowered expectation.
-export const sheetStylesheet = new URL("assets/sheet.css", packageDir);
-
 /*
   A3 landscape as Chrome actually writes it. Not 1190.55 x 841.89: the page
   box is declared in whole CSS pixels (assets/sheet.css), which lands a
