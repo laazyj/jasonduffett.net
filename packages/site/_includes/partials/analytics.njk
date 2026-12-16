@@ -1,21 +1,42 @@
 {% if analytics.measurementId %}
+{#
+  gtag.js is fetched only once the reader has said yes. Consent Mode on its
+  own is not enough: with analytics_storage denied it still loads the script
+  from Google and sends cookieless pings, so the reader's IP address reaches
+  Google whatever they chose. The consent banner calls jdAnalytics.grant() and
+  jdAnalytics.revoke() when the choice changes.
+#}
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag() { dataLayer.push(arguments); }
-  gtag("consent", "default", {
-    ad_storage: "denied",
-    ad_user_data: "denied",
-    ad_personalization: "denied",
-    analytics_storage: "denied",
-    wait_for_update: 500,
-  });
+  window.jdAnalytics = (function () {
+    var ID = "{{ analytics.measurementId }}";
+    var loaded = false;
+    return {
+      grant: function () {
+        window["ga-disable-" + ID] = false;
+        if (loaded) return;
+        loaded = true;
+        gtag("consent", "default", {
+          ad_storage: "denied",
+          ad_user_data: "denied",
+          ad_personalization: "denied",
+        });
+        gtag("js", new Date());
+        gtag("config", ID, { anonymize_ip: true });
+        var s = document.createElement("script");
+        s.async = true;
+        s.src = "https://www.googletagmanager.com/gtag/js?id=" + ID;
+        document.head.appendChild(s);
+      },
+      // Stops an already-loaded tag sending anything more from this page.
+      revoke: function () {
+        window["ga-disable-" + ID] = true;
+      },
+    };
+  })();
   try {
-    if (localStorage.getItem("jd-consent-v1") === "granted") {
-      gtag("consent", "update", { analytics_storage: "granted" });
-    }
+    if (localStorage.getItem("jd-consent-v1") === "granted") jdAnalytics.grant();
   } catch (e) {}
-  gtag("js", new Date());
-  gtag("config", "{{ analytics.measurementId }}", { anonymize_ip: true });
 </script>
-<script async src="https://www.googletagmanager.com/gtag/js?id={{ analytics.measurementId }}"></script>
 {% endif %}
