@@ -54,8 +54,8 @@ describe("htmlRequests", () => {
   it("ignores links, comments and script bodies", () => {
     const html = `
       <a href="https://example.com/"><img src="/local.png"></a>
-      <!-- <img src="https://commented.example/x.png"> -->
-      <script>const s = '<img src="https://in-script.example/x.png">';</script>`;
+      <!--<!-- <img src="https://commented.example/x.png"> -->
+      <script>const s = '<img src="https://in-script.example/x.png">';</script >`;
     expect(htmlRequests(html)).toEqual([{ url: "/local.png", via: "<img src>" }]);
   });
 

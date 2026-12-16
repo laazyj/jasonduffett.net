@@ -6,6 +6,8 @@
 // <script>) isn't here, which is what we want for the consent-gated analytics
 // tag: it isn't made until the reader says yes.
 
+import { Parser } from "htmlparser2";
+
 /**
  * Attributes that make the browser fetch something, by element. <link> is
  * handled separately because whether its href is fetched depends on rel.
@@ -39,35 +41,9 @@ const FETCHING_RELS = new Set([
   "manifest",
 ]);
 
-// Quote-aware, so a ">" inside an attribute value doesn't end the tag.
-const TAG =
-  /<([a-zA-Z][\w:-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>/g;
-const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const CSS_URL = /url\(\s*(["']?)(.*?)\1\s*\)/g;
 // Both forms: @import "x" and @import url("x").
 const CSS_IMPORT = /@import\s+(?:url\(\s*(["']?)(.*?)\1\s*\)|(["'])(.*?)\3)[^;]*;?/g;
-
-/** @param {string} value */
-function decodeEntities(value) {
-  return value
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
-}
-
-/** @param {string} attributes */
-function parseAttributes(attributes) {
-  /** @type {Map<string, string>} */
-  const out = new Map();
-  for (const [, name, dq, sq, bare] of attributes.matchAll(ATTRIBUTE)) {
-    out.set(name.toLowerCase(), decodeEntities(dq ?? sq ?? bare ?? ""));
-  }
-  return out;
-}
 
 /** The URL of each candidate in a srcset, without its width or density. */
 const srcsetUrls = (/** @type {string} */ srcset) =>
@@ -100,39 +76,45 @@ export function cssRequests(css) {
 export function htmlRequests(html) {
   /** @type {{ url: string, via: string }[]} */
   const found = [];
-  const source = html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    // Script bodies are code, not markup; style bodies are CSS.
-    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, "$1")
-    .replace(/(<style\b[^>]*>)([\s\S]*?)<\/style>/gi, (_, open, css) => {
-      for (const r of cssRequests(css)) found.push({ url: r.url, via: `<style> ${r.via}` });
-      return open;
-    });
+  /** @param {string} css @param {string} where */
+  const fromCss = (css, where) => {
+    for (const r of cssRequests(css)) found.push({ url: r.url, via: `${where} ${r.via}` });
+  };
+  /** @type {string | undefined} the text of the <style> block being read */
+  let styleText;
 
-  for (const [, rawName, rawAttributes = ""] of source.matchAll(TAG)) {
-    const name = rawName.toLowerCase();
-    const attributes = parseAttributes(rawAttributes);
+  // A real parser, so comments and script bodies are never read as markup and
+  // attribute values arrive unquoted and entity-decoded.
+  const parser = new Parser({
+    onopentag(name, attributes) {
+      if (attributes.style) fromCss(attributes.style, "style");
+      if (name === "style") styleText = "";
 
-    const style = attributes.get("style");
-    if (style) {
-      for (const r of cssRequests(style)) found.push({ url: r.url, via: `style ${r.via}` });
-    }
+      if (name === "link") {
+        const rels = (attributes.rel ?? "").toLowerCase().split(/\s+/);
+        const rel = rels.find((r) => FETCHING_RELS.has(r));
+        if (attributes.href && rel)
+          found.push({ url: attributes.href, via: `<link rel="${rel}">` });
+        return;
+      }
 
-    if (name === "link") {
-      const rels = (attributes.get("rel") ?? "").toLowerCase().split(/\s+/);
-      const href = attributes.get("href");
-      const rel = rels.find((r) => FETCHING_RELS.has(r));
-      if (href && rel) found.push({ url: href, via: `<link rel="${rel}">` });
-      continue;
-    }
-
-    for (const attribute of FETCHING_ATTRIBUTES[name] ?? []) {
-      const value = attributes.get(attribute);
-      if (!value) continue;
-      const urls = attribute === "srcset" ? srcsetUrls(value) : [value];
-      for (const url of urls) found.push({ url, via: `<${name} ${attribute}>` });
-    }
-  }
+      for (const attribute of FETCHING_ATTRIBUTES[name] ?? []) {
+        const value = attributes[attribute];
+        if (!value) continue;
+        const urls = attribute === "srcset" ? srcsetUrls(value) : [value];
+        for (const url of urls) found.push({ url, via: `<${name} ${attribute}>` });
+      }
+    },
+    ontext(text) {
+      if (styleText !== undefined) styleText += text;
+    },
+    onclosetag(name) {
+      if (name !== "style" || styleText === undefined) return;
+      fromCss(styleText, "<style>");
+      styleText = undefined;
+    },
+  });
+  parser.end(html);
   return found;
 }
 
@@ -221,6 +203,8 @@ export const REPORT_MARKER = "<!-- offsite-requests -->";
 const MAX_ROWS = 30;
 export const MAX_PAGES = 5;
 
+// Every cell is a code span, where GitHub's tables treat only \| as an escape:
+// escaping backslashes too would show them doubled.
 const cell = (/** @type {string} */ text) => text.replace(/\|/g, "\\|");
 
 /** @param {OffsiteRequest[]} requests */
