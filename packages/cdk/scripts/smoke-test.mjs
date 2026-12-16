@@ -6,10 +6,11 @@
 //   2. RSS feed 200 + valid XML with at least one <item>/<entry>
 //   3. Sitemap 200 + valid XML with at least one <loc>
 //   4. Sample of sitemap URLs all return 200
-//   5. Unknown path returns 404 + custom 404 page body
+//   5. Unknown path returns 404 + custom 404 page body, with a revalidating
+//      Cache-Control and the security headers
 //   6. www -> apex 301 canonicalisation
 //   7. Each subsite's homepage 200 + title + matching <meta name="build-sha">
-//   8. Each subsite's unknown path returns 404 + custom 404 page body
+//   8. Each subsite's unknown path returns 404 + custom 404 page body, as in 5
 //   9. Cache-Control: pages revalidate (apex and subsites), an unversioned
 //      file keeps a day, the same file with ?v= a year
 //  10. A web font the stylesheet loads is served as font/woff2, cached a day
@@ -133,6 +134,23 @@ function expectHeader(res, name, expected, label) {
 const expectCacheControl = (res, expected, label) =>
   expectHeader(res, "Cache-Control", expected, label);
 
+// The 404 page never reaches the viewer-response function, so its headers all
+// come from the response headers policy: Cache-Control, and the security
+// headers (copied from the managed policy it replaced).
+const SECURITY_HEADER_NAMES = [
+  "strict-transport-security",
+  "x-content-type-options",
+  "x-frame-options",
+  "referrer-policy",
+  "x-xss-protection",
+];
+
+function expectNotFoundHeaders(res, label) {
+  expectCacheControl(res, CACHE_CONTROL.revalidate, label);
+  const missing = SECURITY_HEADER_NAMES.filter((name) => !res.headers.has(name));
+  expect(missing.length === 0, `${label} is missing ${missing.join(", ")}`);
+}
+
 function expect(cond, message) {
   if (!cond) throw new Error(message);
 }
@@ -235,6 +253,7 @@ await step("unknown path → 404 + custom 404 body", async () => {
     body.includes(NOT_FOUND_MARKER),
     `404 body missing marker "${NOT_FOUND_MARKER}" — wrong page served?`,
   );
+  expectNotFoundHeaders(res, "404");
 });
 
 // -------- 6. www → apex canonicalisation --------
@@ -320,6 +339,7 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
         body.includes(notFoundMarker),
         `${key} 404 body missing marker "${notFoundMarker}" — wrong page served?`,
       );
+      expectNotFoundHeaders(res, `${key} 404`);
     },
     log,
   );

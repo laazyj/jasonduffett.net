@@ -8,6 +8,7 @@ import { constraints } from "@composurecdk/cloudformation";
 
 import { buildApp, type SubsiteKey } from "../src/app.js";
 import { addCiOidc } from "../src/stacks/ci-oidc-stack.js";
+import { CACHE_CONTROL } from "../src/response-headers-function.js";
 import { HEALTH_CHECK_REGIONS } from "../src/system.js";
 
 const STACK_NAMES = [
@@ -247,6 +248,44 @@ describe("app synthesis", () => {
             }),
           ]),
         },
+      });
+    });
+  });
+
+  describe.each([
+    "JasonDuffettNetSiteStack",
+    ...SUBSITES.map(({ name }) => `JasonDuffettNet${name}SiteStack` as const),
+  ] as const)("%s response headers policy", (name) => {
+    // The viewer-response function sets Cache-Control on every other response
+    // but never runs on errors, so the 404 page's comes from this policy. A
+    // behavior takes one policy, so it also has to keep every header of the
+    // managed SECURITY_HEADERS policy it replaces (the snapshots pin values).
+    it("gives error pages a revalidating Cache-Control and keeps the security headers", () => {
+      stackTemplate(app, name).hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
+        ResponseHeadersPolicyConfig: Match.objectLike({
+          CustomHeadersConfig: {
+            Items: [{ Header: "Cache-Control", Value: CACHE_CONTROL.revalidate, Override: false }],
+          },
+          SecurityHeadersConfig: {
+            ContentTypeOptions: Match.anyValue(),
+            FrameOptions: Match.anyValue(),
+            ReferrerPolicy: Match.anyValue(),
+            StrictTransportSecurity: Match.anyValue(),
+            XSSProtection: Match.anyValue(),
+          },
+        }),
+      });
+    });
+
+    it("attaches the policy to the default behavior", () => {
+      const template = stackTemplate(app, name);
+      const [policyId] = Object.keys(
+        template.findResources("AWS::CloudFront::ResponseHeadersPolicy"),
+      );
+      template.hasResourceProperties("AWS::CloudFront::Distribution", {
+        DistributionConfig: Match.objectLike({
+          DefaultCacheBehavior: Match.objectLike({ ResponseHeadersPolicyId: { Ref: policyId } }),
+        }),
       });
     });
   });
