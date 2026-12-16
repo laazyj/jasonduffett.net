@@ -14,6 +14,11 @@
 <meta property="og:locale" content="en_GB" />
 <meta name="twitter:card" content="summary" />
 <link rel="icon" href="{{ '/favicon.svg' | rel }}" type="image/svg+xml" />
+{# Preload the fonts that set text above the fold, so it doesn't reflow when they
+   arrive. A page can set its own list with `preloadFonts` in front matter. #}
+{%- for font in preloadFonts or ["fraunces-italic", "source-serif-4"] %}
+<link rel="preload" href="{{ ('/assets/fonts/' + font + '.woff2') | rel }}" as="font" type="font/woff2" crossorigin />
+{%- endfor %}
 <link rel="stylesheet" href="{{ '/assets/styles.css' | rel }}" />
 {% if page.url == "/" %}<link rel="stylesheet" href="{{ '/assets/matrix.css' | rel }}" />{% endif %}
 {% include "partials/analytics.njk" %}
