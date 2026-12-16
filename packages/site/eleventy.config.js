@@ -4,6 +4,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import rssPlugin from "@11ty/eleventy-plugin-rss";
 import syntaxHighlight from "@11ty/eleventy-plugin-syntaxhighlight";
+import assetVersions from "@jasonduffett-net/asset-versions";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -54,8 +55,8 @@ export default function (eleventyConfig) {
     md.enable(["replacements", "smartquotes"]);
   });
 
-  eleventyConfig.addPassthroughCopy({ assets: "assets" });
-  eleventyConfig.addPassthroughCopy({ static: "/" });
+  // Copies assets/ and static/ and versions links to them: README "Asset versioning".
+  eleventyConfig.addPlugin(assetVersions, { passthrough: { assets: "/assets/", static: "/" } });
 
   eleventyConfig.addGlobalData("currentYear", () => new Date().getFullYear());
   eleventyConfig.addGlobalData("categories", CATEGORIES);

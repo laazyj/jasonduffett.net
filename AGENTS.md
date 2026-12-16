@@ -54,3 +54,12 @@ does not want committing.
 running the suite on an older Node will not dirty the tree. The version
 matters the moment you run `npm install`, `npm update`, or anything else that
 resolves a new dependency.
+
+## Asset URLs
+
+Link a site's local files by plain path, through the `rel` filter as the
+templates already do. Every site build appends `?v=<content hash>` to each
+reference to a file in `assets/` or `static/`, in pages and in stylesheet
+`url()`s (`packages/asset-versions`), and CloudFront serves `?v=` responses as
+immutable for a year (`packages/cdk/src/response-headers-function.ts`). Don't add `?v=` or any other query to a local file by hand: a URL that
+already has a query is left as written, so it never changes when the file does.

@@ -2,18 +2,20 @@
 // Post-deploy smoke test: verify the live site is healthy after a deploy.
 //
 // Probes (each with retry/backoff to absorb CloudFront invalidation):
-//   1. Homepage 200 + site title + matching <meta name="build-sha">
+//   1. Homepage 200 + site title + matching <meta name="build-sha">, and its
+//      stylesheet linked with ?v=<content hash> and served immutable
 //   2. RSS feed 200 + valid XML with at least one <item>/<entry>
 //   3. Sitemap 200 + valid XML with at least one <loc>
 //   4. Sample of sitemap URLs all return 200
 //   5. Unknown path returns 404 + custom 404 page body, with a revalidating
 //      Cache-Control and the security headers
 //   6. www -> apex 301 canonicalisation
-//   7. Each subsite's homepage 200 + title + matching <meta name="build-sha">
+//   7. Each subsite's homepage: as 1
 //   8. Each subsite's unknown path returns 404 + custom 404 page body, as in 5
 //   9. Cache-Control: pages revalidate (apex and subsites), an unversioned
 //      file keeps a day, the same file with ?v= a year
-//  10. A web font the stylesheet loads is served as font/woff2, cached a day
+//  10. A web font the stylesheet loads is served as font/woff2 and, being
+//      linked with ?v=, cached a year
 //
 // Env:
 //   BASE_URL          default https://jasonduffett.net
@@ -164,6 +166,20 @@ function extractLocs(xml) {
   return out;
 }
 
+/**
+ * The page's stylesheet is linked with ?v=<content hash> (packages/asset-versions)
+ * and that URL is served immutable (src/response-headers-function.ts).
+ *
+ * @param {string} body @param {string} pageUrl @param {string} label
+ */
+async function expectVersionedStylesheet(body, pageUrl, label) {
+  const href = /<link rel="stylesheet" href="([^"]+)"/.exec(body)?.[1] ?? "";
+  expect(href.includes("?v="), `${label} stylesheet not linked with ?v= (href "${href}")`);
+  const res = await request(new URL(href, pageUrl).href, { method: "HEAD" });
+  expect(res.status === 200, `${label} stylesheet ${href} → ${res.status}`);
+  expectCacheControl(res, CACHE_CONTROL.immutable, `${label} stylesheet`);
+}
+
 /** @template T @param {T[]} items @param {number} n */
 function sample(items, n) {
   if (n <= 0 || items.length <= n) return [...items];
@@ -196,6 +212,7 @@ await step("homepage 200 + title" + (EXPECTED_SHA ? " + build-sha" : ""), async 
         `homepage build-sha mismatch (looking for ${tag}); cache may still be propagating`,
       );
     }
+    await expectVersionedStylesheet(body, `${BASE_URL}/`, "homepage");
   });
 });
 
@@ -292,7 +309,8 @@ await step("web font served as font/woff2", async () => {
   const res = await request(new URL(font, cssUrl).href, { method: "HEAD" });
   expect(res.status === 200, `${font} → ${res.status}`);
   expectHeader(res, "Content-Type", FONT_TYPE, font);
-  expectCacheControl(res, CACHE_CONTROL.day, font);
+  // The stylesheet links its fonts with ?v=, so they're cached a year.
+  expectCacheControl(res, CACHE_CONTROL.immutable, font);
 });
 
 // -------- 7/8. Subsites (clara., naomi.) --------
@@ -323,6 +341,7 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
             `${key} homepage build-sha mismatch (looking for ${tag}); cache may still be propagating`,
           );
         }
+        await expectVersionedStylesheet(body, `${baseUrl}/`, `${key} homepage`);
       });
     },
     log,

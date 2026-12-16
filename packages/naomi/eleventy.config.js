@@ -1,4 +1,5 @@
 import process from "node:process";
+import assetVersions from "@jasonduffett-net/asset-versions";
 
 export default function (eleventyConfig) {
   eleventyConfig.amendLibrary("md", (md) => {
@@ -6,10 +7,10 @@ export default function (eleventyConfig) {
     md.enable(["replacements", "smartquotes"]);
   });
 
-  eleventyConfig.addPassthroughCopy({ assets: "assets" });
-  // Serve root-level static files (e.g. the IndexNow domain-ownership key) at
-  // the site root, mirroring the parent site.
-  eleventyConfig.addPassthroughCopy({ static: "/" });
+  // Copies assets/ and static/ and versions links to them: README "Asset versioning".
+  // static/ is served at the site root (e.g. the IndexNow domain-ownership
+  // key), mirroring the parent site.
+  eleventyConfig.addPlugin(assetVersions, { passthrough: { assets: "/assets/", static: "/" } });
 
   eleventyConfig.addGlobalData("currentYear", () => new Date().getFullYear());
   // Distinct GA4 property from the main site and from Clara's subsite — its own

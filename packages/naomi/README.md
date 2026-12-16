@@ -12,25 +12,25 @@ npm run naomi:build   # write ./dist
 
 ## Layout
 
-| Path                       | What it holds                                                             |
-| -------------------------- | ------------------------------------------------------------------------- |
-| `model/naomi.json`         | **The canonical model.** Shared with the sheet.                           |
-| `_data/matrix.js`          | The checked view of it — the only door templates see the model through.   |
-| `_data/sheet.js`           | The generated sheet, as the download card sees it. Derived, not declared. |
-| `_data/site.json`          | Site chrome: title, description, licence, links, article.                 |
-| `_includes/layouts/`       | `base.njk` for the hosted pages, `sheet.njk` for the printable one.       |
-| `_includes/partials/`      | Head, masthead, provenance meta, footer, analytics, consent, the matrix.  |
-| `content/index.njk`        | The single page — intro, index, how to read it, markers, background.      |
-| `content/sheet.njk`        | The printable sheet: masthead, the index in full, a provenance footer.    |
-| `assets/styles.css`        | The frame's styling. Shipped verbatim; no build step.                     |
-| `assets/matrix.css`        | The index's styling, including the density ladder.                        |
-| `assets/sheet.css`         | The sheet's page geometry and type scale. Nothing else.                   |
-| `assets/matrix.js`         | The index's behaviour. The package's only browser script.                 |
-| `assets/fonts/`            | The four families, vendored: the page and the sheet both set in them.     |
-| `scripts/build-sheet.mjs`  | Prints the sheet to PDF with the Chrome already on the machine.           |
-| `scripts/sheet-checks.mjs` | What has to be true of a sheet. The generator and the test share it.      |
-| `test/sheet.test.js`       | What stops a broken sheet being distributed.                              |
-| `static/`                  | Served from the site root: `favicon.svg`, the IndexNow key, `downloads/`. |
+| Path                       | What it holds                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `model/naomi.json`         | **The canonical model.** Shared with the sheet.                                            |
+| `_data/matrix.js`          | The checked view of it — the only door templates see the model through.                    |
+| `_data/sheet.js`           | The generated sheet, as the download card sees it. Derived, not declared.                  |
+| `_data/site.json`          | Site chrome: title, description, licence, links, article.                                  |
+| `_includes/layouts/`       | `base.njk` for the hosted pages, `sheet.njk` for the printable one.                        |
+| `_includes/partials/`      | Head, masthead, provenance meta, footer, analytics, consent, the matrix.                   |
+| `content/index.njk`        | The single page — intro, index, how to read it, markers, background.                       |
+| `content/sheet.njk`        | The printable sheet: masthead, the index in full, a provenance footer.                     |
+| `assets/styles.css`        | The frame's styling. Shipped as written, except that the build adds `?v=` to its `url()`s. |
+| `assets/matrix.css`        | The index's styling, including the density ladder.                                         |
+| `assets/sheet.css`         | The sheet's page geometry and type scale. Nothing else.                                    |
+| `assets/matrix.js`         | The index's behaviour. The package's only browser script.                                  |
+| `assets/fonts/`            | The four families, vendored: the page and the sheet both set in them.                      |
+| `scripts/build-sheet.mjs`  | Prints the sheet to PDF with the Chrome already on the machine.                            |
+| `scripts/sheet-checks.mjs` | What has to be true of a sheet. The generator and the test share it.                       |
+| `test/sheet.test.js`       | What stops a broken sheet being distributed.                                               |
+| `static/`                  | Served from the site root: `favicon.svg`, the IndexNow key, `downloads/`.                  |
 
 ## The data source
 

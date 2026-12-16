@@ -29,6 +29,9 @@ Security issues: see [`SECURITY.md`](SECURITY.md).
 - `packages/naomi` — Eleventy subsite at [naomi.jasonduffett.net](https://naomi.jasonduffett.net),
   the Native AI Operational Maturity Index. See
   [`packages/naomi/README.md`](packages/naomi/README.md).
+- `packages/asset-versions` — Eleventy plugin the three sites share: copies
+  `assets/` and `static/` into the build and content-versions every link to
+  them. See [Asset versioning](#asset-versioning).
 
 ## Site — develop locally
 
@@ -199,6 +202,29 @@ PR and its base branch, compares them with
 what it removes and what was already there. It's a warning only and never
 fails the build. It reads the built HTML and CSS, so a request a script makes
 at run time, such as the consent-gated analytics tag, isn't counted.
+
+## Asset versioning
+
+Each site links its local files by plain path (`{{ '/assets/styles.css' | rel }}`),
+and the build appends `?v=<content hash>`, the first 10 hex characters of the
+file's sha256, to every reference that names a file in `assets/` or `static/`:
+`src="…"` and `href="…"` in pages, `url()` anywhere in a page (such as a `style`
+attribute), and `url()` in the stylesheets themselves. A stylesheet is hashed
+after its own `url()`s are versioned, so a changed font changes the stylesheet's
+URL too. The URL changes only when the file does, so the viewer-response
+CloudFront Function in
+[`packages/cdk/src/response-headers-function.ts`](packages/cdk/src/response-headers-function.ts)
+marks every `?v=` response `public, max-age=31536000, immutable`, and a new page
+never pairs with an old stylesheet.
+
+Pages, external URLs and anything with a query or fragment are left alone, as
+are the generated Open Graph cards (`/og/*.png`, written after the build and
+linked by absolute URL) and the paths inside `site.webmanifest`. The plugin is
+[`packages/asset-versions`](packages/asset-versions/index.js), which each site
+registers in place of its passthrough copies. It finds stylesheets when the
+config loads, so a `.css` file added under `--watch` needs a restart. The
+post-deploy smoke test checks each homepage's stylesheet is linked with `?v=`
+and served immutable.
 
 ## Deploying
 
