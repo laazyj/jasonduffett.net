@@ -2,9 +2,33 @@
    clara.jasonduffett.net — a light, playful corner.
    Deliberately distinct from the parent site's dark zine palette:
    warm cream paper, ink plum, with grape + bubblegum accents.
-   The web fonts are loaded via <link> in partials/head.njk so the browser's
-   preload scanner can fetch them in parallel with this stylesheet.
    ------------------------------------------------------------------ */
+
+/* Fonts are vendored, not fetched from Google Fonts: see fonts/README.md. */
+
+@font-face {
+  font-family: Caveat;
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("fonts/caveat.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Dancing Script";
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url("fonts/dancing-script.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: Fredoka;
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/fredoka.woff2") format("woff2");
+}
 
 :root {
   --paper: #fef6ef;
