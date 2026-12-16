@@ -7,12 +7,15 @@
 //   2. RSS feed 200 + valid XML with at least one <item>/<entry>
 //   3. Sitemap 200 + valid XML with at least one <loc>
 //   4. Sample of sitemap URLs all return 200
-//   5. Unknown path returns 404 + custom 404 page body
+//   5. Unknown path returns 404 + custom 404 page body, with a revalidating
+//      Cache-Control and the security headers
 //   6. www -> apex 301 canonicalisation
 //   7. Each subsite's homepage: as 1
-//   8. Each subsite's unknown path returns 404 + custom 404 page body
+//   8. Each subsite's unknown path returns 404 + custom 404 page body, as in 5
 //   9. Cache-Control: pages revalidate (apex and subsites), an unversioned
 //      file keeps a day, the same file with ?v= a year
+//  10. A web font the stylesheet loads is served as font/woff2 and, being
+//      linked with ?v=, cached a year
 //
 // Env:
 //   BASE_URL          default https://jasonduffett.net
@@ -30,7 +33,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { CACHE_CONTROL } from "../src/response-headers-function.ts";
+import { CACHE_CONTROL, FONT_TYPE } from "../src/response-headers-function.ts";
 import {
   CANONICAL_HOST,
   fetchWithTimeout,
@@ -125,9 +128,29 @@ async function request(url, init = {}) {
 
 // Exact match, so a doubled header ("a, b") fails rather than passing a
 // substring check.
-function expectCacheControl(res, expected, label) {
-  const cc = res.headers.get("cache-control");
-  expect(cc === expected, `${label} Cache-Control is "${cc}", expected "${expected}"`);
+function expectHeader(res, name, expected, label) {
+  const value = res.headers.get(name);
+  expect(value === expected, `${label} ${name} is "${value}", expected "${expected}"`);
+}
+
+const expectCacheControl = (res, expected, label) =>
+  expectHeader(res, "Cache-Control", expected, label);
+
+// The 404 page never reaches the viewer-response function, so its headers all
+// come from the response headers policy: Cache-Control, and the security
+// headers (copied from the managed policy it replaced).
+const SECURITY_HEADER_NAMES = [
+  "strict-transport-security",
+  "x-content-type-options",
+  "x-frame-options",
+  "referrer-policy",
+  "x-xss-protection",
+];
+
+function expectNotFoundHeaders(res, label) {
+  expectCacheControl(res, CACHE_CONTROL.revalidate, label);
+  const missing = SECURITY_HEADER_NAMES.filter((name) => !res.headers.has(name));
+  expect(missing.length === 0, `${label} is missing ${missing.join(", ")}`);
 }
 
 function expect(cond, message) {
@@ -247,6 +270,7 @@ await step("unknown path → 404 + custom 404 body", async () => {
     body.includes(NOT_FOUND_MARKER),
     `404 body missing marker "${NOT_FOUND_MARKER}" — wrong page served?`,
   );
+  expectNotFoundHeaders(res, "404");
 });
 
 // -------- 6. www → apex canonicalisation --------
@@ -274,6 +298,19 @@ await step("cache-control: unversioned file a day, ?v= a year", async () => {
     expect(res.status === 200, `${path} → ${res.status}`);
     expectCacheControl(res, expected, path);
   }
+});
+
+// -------- 10. Web fonts as font/woff2 (set by the viewer-response function) --------
+await step("web font served as font/woff2", async () => {
+  const cssUrl = `${BASE_URL}/assets/styles.css`;
+  const css = await (await request(cssUrl)).text();
+  const font = /url\(["']?([^"')]+\.woff2[^"')]*)["']?\)/.exec(css)?.[1];
+  expect(font !== undefined, "styles.css loads no .woff2 font");
+  const res = await request(new URL(font, cssUrl).href, { method: "HEAD" });
+  expect(res.status === 200, `${font} → ${res.status}`);
+  expectHeader(res, "Content-Type", FONT_TYPE, font);
+  // The stylesheet links its fonts with ?v=, so they're cached a year.
+  expectCacheControl(res, CACHE_CONTROL.immutable, font);
 });
 
 // -------- 7/8. Subsites (clara., naomi.) --------
@@ -321,6 +358,7 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
         body.includes(notFoundMarker),
         `${key} 404 body missing marker "${notFoundMarker}" — wrong page served?`,
       );
+      expectNotFoundHeaders(res, `${key} 404`);
     },
     log,
   );
