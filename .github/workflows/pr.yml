@@ -60,8 +60,10 @@ jobs:
       CLARA_GA_MEASUREMENT_ID: ${{ vars.CLARA_GA_MEASUREMENT_ID }}
       NAOMI_GA_MEASUREMENT_ID: ${{ vars.NAOMI_GA_MEASUREMENT_ID }}
     steps:
+      # Two commits deep: cdk synth below needs the merge commit's parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: $/.github/actions/setup
@@ -75,14 +77,16 @@ jobs:
       # Synthesise the cloud assembly the diff action consumes. The nx synth
       # target builds the cdk package and the site first, writing to
       # packages/cdk/cdk.out. The sites' build-sha tag gets the base commit's
-      # SHA, so a PR that doesn't change a site shows no diff for it. GITHUB_*
-      # can't be set via env:, so it's overridden in the shell instead.
+      # SHA, so a PR that doesn't change a site shows no diff for it. The
+      # checkout is GitHub's merge of the PR into the current base branch, so
+      # the base commit is its first parent: pull_request.base.sha can lag
+      # behind it, and then every site shows a diff. GITHUB_* can't be set via
+      # env:, so it's overridden in the shell instead.
       - name: cdk synth
         env:
           CDK_DEFAULT_ACCOUNT: ${{ steps.aws.outputs.aws-account-id }}
           CDK_DEFAULT_REGION: ${{ env.AWS_REGION }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: GITHUB_SHA="$BASE_SHA" npm run cdk:synth
+        run: GITHUB_SHA="$(git rev-parse HEAD^)" npm run cdk:synth
 
       # Posts a single sticky PR comment with a collapsible, colour-coded diff
       # per stack. Pinned to the v2.0.9 commit SHA (third-party action in an
