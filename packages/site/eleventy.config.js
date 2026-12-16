@@ -4,6 +4,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import rssPlugin from "@11ty/eleventy-plugin-rss";
 import syntaxHighlight from "@11ty/eleventy-plugin-syntaxhighlight";
+import assetVersions from "@jasonduffett-net/asset-versions";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -54,8 +55,10 @@ export default function (eleventyConfig) {
     md.enable(["replacements", "smartquotes"]);
   });
 
-  eleventyConfig.addPassthroughCopy({ assets: "assets" });
-  eleventyConfig.addPassthroughCopy({ static: "/" });
+  // Copies assets/ to /assets/ and static/ to the site root, and appends
+  // ?v=<content hash> to every reference to those files, in pages and in
+  // stylesheets, so the CDN can cache them for a year.
+  eleventyConfig.addPlugin(assetVersions, { passthrough: { assets: "/assets/", static: "/" } });
 
   eleventyConfig.addGlobalData("currentYear", () => new Date().getFullYear());
   eleventyConfig.addGlobalData("categories", CATEGORIES);

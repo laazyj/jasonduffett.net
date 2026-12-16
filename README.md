@@ -29,6 +29,9 @@ Security issues: see [`SECURITY.md`](SECURITY.md).
 - `packages/naomi` — Eleventy subsite at [naomi.jasonduffett.net](https://naomi.jasonduffett.net),
   the Native AI Operational Maturity Index. See
   [`packages/naomi/README.md`](packages/naomi/README.md).
+- `packages/asset-versions` — Eleventy plugin the three sites share: copies
+  `assets/` and `static/` into the build and content-versions every link to
+  them. See [Asset versioning](#asset-versioning).
 
 ## Site — develop locally
 
@@ -45,6 +48,24 @@ Markdown; layout and permalink come from each directory's `*.json` data file.
 Set `GA_MEASUREMENT_ID` at build time to enable Google Analytics 4 and the cookie
 consent banner; leave it unset to ship the site without any analytics. See
 `packages/site/.env.example`.
+
+### Asset versioning
+
+Each site links its local files by plain path (`{{ '/assets/styles.css' | rel }}`),
+and the build appends `?v=<content hash>` — the first 10 hex characters of the
+file's sha256 — to every reference that resolves to a file in `assets/` or
+`static/`: `href`, `src` and `srcset` in pages, `url()` in `style` attributes
+and `<style>` blocks, and `url()` in the stylesheets themselves. A stylesheet is
+hashed after its own `url()`s are versioned, so a changed font changes the
+stylesheet's URL too. The URL changes only when the file does, so CloudFront and
+browsers can keep a `?v=` response for a year without a new page ever pairing
+with an old stylesheet.
+
+Pages, external URLs and anything that already has a query are left alone, as
+are the generated Open Graph cards (`/og/*.png`, written after the build and
+linked by absolute URL) and the paths inside `site.webmanifest`. The plugin
+lives in [`packages/asset-versions`](packages/asset-versions/index.js); the
+post-deploy smoke test checks each homepage's stylesheets carry `?v=`.
 
 ## Scripts
 
@@ -144,7 +165,7 @@ from these references, so no `addDependency` calls are needed.
 ### One-off scripts
 
 ```sh
-npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, 404, www→apex)
+npm run site:smoke              # post-deploy smoke (homepage, versioned css, feed, sitemap, sample, 404, www→apex)
 npm run site:check-redirects    # validate live 301s match redirects.json
 npm run indexnow:ping           # notify search engines of fresh content
 ```

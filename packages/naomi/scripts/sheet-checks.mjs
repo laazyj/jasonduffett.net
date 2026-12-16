@@ -63,12 +63,15 @@ export async function pageFaults(doc) {
 
   Compared with punctuation and case flattened away, because `"Source Serif 4"`
   is embedded under a name like `AAAAAA+SourceSerif4-Regular`.
+
+  The build appends ?v=<content hash> to each href; the file in dist is the
+  path without it.
 */
 const flatten = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const declaredFamilies = () =>
   [...readFileSync(builtSheetPage, "utf8").matchAll(/<link rel="stylesheet" href="([^"]+)"/g)]
-    .map(([, href]) => new URL(href, builtSheetPage))
+    .map(([, href]) => new URL(href.split("?")[0], builtSheetPage))
     .flatMap((sheet) =>
       [
         ...readFileSync(sheet, "utf8").matchAll(/@font-face\s*\{[^}]*?font-family:\s*([^;]+);/g),

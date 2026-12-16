@@ -22,7 +22,7 @@ npm run naomi:build   # write ./dist
 | `_includes/partials/`      | Head, masthead, provenance meta, footer, analytics, consent, the matrix.  |
 | `content/index.njk`        | The single page — intro, index, how to read it, markers, background.      |
 | `content/sheet.njk`        | The printable sheet: masthead, the index in full, a provenance footer.    |
-| `assets/styles.css`        | The frame's styling. Shipped verbatim; no build step.                     |
+| `assets/styles.css`        | The frame's styling. Shipped as written, but for `?v=` on its `url()`s.   |
 | `assets/matrix.css`        | The index's styling, including the density ladder.                        |
 | `assets/sheet.css`         | The sheet's page geometry and type scale. Nothing else.                   |
 | `assets/matrix.js`         | The index's behaviour. The package's only browser script.                 |

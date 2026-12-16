@@ -1,0 +1,15 @@
+@font-face {
+  font-family: A;
+  src: url("fonts/a.woff2") format("woff2");
+}
+
+/* url() in a comment is left alone, and so is this: url("fonts/missing.woff2") */
+body {
+  /* stylelint-disable-next-line function-url-quotes -- the unquoted form is under test */
+  background-image: url(photo.webp);
+  background-image: image-set(url("photo.webp") 1x);
+  cursor:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0'/></svg>"),
+    auto;
+  mask: url("https://example.com/m.svg"), url("#mask"), url("fonts/a.woff2?pinned");
+}

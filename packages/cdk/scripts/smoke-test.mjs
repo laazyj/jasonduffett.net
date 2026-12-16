@@ -3,12 +3,14 @@
 //
 // Probes (each with retry/backoff to absorb CloudFront invalidation):
 //   1. Homepage 200 + site title + matching <meta name="build-sha">
+//   1b. Homepage stylesheets, and every local url() in them, carry ?v=<hash>
 //   2. RSS feed 200 + valid XML with at least one <item>/<entry>
 //   3. Sitemap 200 + valid XML with at least one <loc>
 //   4. Sample of sitemap URLs all return 200
 //   5. Unknown path returns 404 + custom 404 page body
 //   6. www -> apex 301 canonicalisation
 //   7. Each subsite's homepage 200 + title + matching <meta name="build-sha">
+//   7b. 1b for each subsite's homepage
 //   8. Each subsite's unknown path returns 404 + custom 404 page body
 //
 // Env:
@@ -132,6 +134,41 @@ function extractLocs(xml) {
   return out;
 }
 
+// url("…"), url('…') or url(…), as the build's asset-versions plugin reads them.
+const CSS_URL = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]*))\s*\)/g;
+// A scheme (https:, data:), protocol-relative, or a fragment: not a site file.
+const NOT_LOCAL = /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i;
+
+/**
+ * The homepage's stylesheets are linked with ?v=<content hash>, and every
+ * local url() inside them (fonts, images) has one too: the build versions
+ * them so the CDN can cache them for a year without serving a stale copy.
+ *
+ * @param {string} baseUrl
+ */
+async function expectVersionedStylesheets(baseUrl) {
+  const res = await request(`${baseUrl}/`, { redirect: "follow" });
+  expect(res.status === 200, `homepage: expected 200, got ${res.status}`);
+  const page = new URL(res.url || `${baseUrl}/`);
+  const hrefs = [...(await res.text()).matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*>/g)]
+    .map(([tag]) => /\bhref="([^"]+)"/.exec(tag)?.[1])
+    .filter((href) => href !== undefined);
+  expect(hrefs.length >= 1, `homepage links no stylesheet`);
+  for (const href of hrefs) {
+    const sheet = new URL(href, page);
+    expect(sheet.searchParams.has("v"), `stylesheet ${href} is linked without ?v=`);
+    const css = await request(sheet.href, { redirect: "follow" });
+    expect(css.status === 200, `${sheet.pathname}: expected 200, got ${css.status}`);
+    const unversioned = [...(await css.text()).matchAll(CSS_URL)]
+      .map(([, dq, sq, bare]) => dq ?? sq ?? bare)
+      .filter((ref) => ref && !NOT_LOCAL.test(ref) && !/[?&]v=/.test(ref));
+    expect(
+      unversioned.length === 0,
+      `${sheet.pathname} has url()s without ?v=: ${unversioned.join(", ")}`,
+    );
+  }
+}
+
 /** @template T @param {T[]} items @param {number} n */
 function sample(items, n) {
   if (n <= 0 || items.length <= n) return [...items];
@@ -164,6 +201,11 @@ await step("homepage 200 + title" + (EXPECTED_SHA ? " + build-sha" : ""), async 
       );
     }
   });
+});
+
+// -------- 1b. Versioned stylesheets --------
+await step("stylesheets + their url()s versioned (?v=)", async () => {
+  await withRetry("versioned stylesheets", () => expectVersionedStylesheets(BASE_URL));
 });
 
 // -------- 2. RSS feed --------
@@ -264,6 +306,14 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
           );
         }
       });
+    },
+    log,
+  );
+
+  await step(
+    `${key} stylesheets + their url()s versioned (?v=)`,
+    async () => {
+      await withRetry(`${key} versioned stylesheets`, () => expectVersionedStylesheets(baseUrl));
     },
     log,
   );
