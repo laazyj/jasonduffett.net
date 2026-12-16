@@ -49,7 +49,7 @@ _Note: If you are using a free version of ESXi then PowerCLI commands are read-o
 if ((Get-PSSnapin | Where-Object { $_.Name -eq "VMware.VimAutomation.Core" }) -eq $null) { Add-PSSnapin VMware.VimAutomation.Core }
 ```
 
-Load up the VMware PowerCLI cmdlets that we’ll require. You’ll need to have VMware PowerCLI installed.
+Load up the VMware PowerCLI cmdlets that we’ll require. You’ll need to have VMware PowerCLI installed.
 
 ```powershell
 ### iSCSI Configuration (Configure for your environment) ###

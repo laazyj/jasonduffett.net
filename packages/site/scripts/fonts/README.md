@@ -3,7 +3,7 @@
 The faces [`../build-og.mjs`](../build-og.mjs) hands to Satori when it renders
 the Open Graph card PNGs. Satori needs raw TrueType/OpenType data, and one
 static file per weight, so these are static TTF instances rather than the
-variable `woff2` the pages load from Google Fonts.
+variable `woff2` the pages load from [`../../assets/fonts/`](../../assets/fonts/README.md).
 
 | File                      | Family   | Style  | Weight | Version |
 | ------------------------- | -------- | ------ | ------ | ------- |
