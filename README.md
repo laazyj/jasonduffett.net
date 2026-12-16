@@ -109,6 +109,7 @@ The CDK app is a single top-level `compose()` routed across five CloudFormation 
   CloudFront.
 - **`JasonDuffettNetSiteStack`** (`eu-west-2`) — S3 bucket, CloudFront distribution,
   CloudFront Functions (`www`→apex + old-URL 301s; `Cache-Control` by kind of file),
+  a response headers policy (security headers; `Cache-Control` for the 404 page),
   bucket deployment of the Eleventy
   output, apex/www alias records, and an SNS topic collecting site-region alarm
   notifications.
@@ -145,7 +146,7 @@ from these references, so no `addDependency` calls are needed.
 ### One-off scripts
 
 ```sh
-npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, 404, www→apex, Cache-Control)
+npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, 404 headers, www→apex, Cache-Control)
 npm run site:check-redirects    # validate live 301s match redirects.json
 npm run indexnow:ping           # notify search engines of fresh content
 ```

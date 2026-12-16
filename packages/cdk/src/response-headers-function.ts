@@ -16,7 +16,8 @@ import type { InlineFunctionDefinition } from "@composurecdk/cloudfront";
  * - Everything else (fonts, images, stylesheets, PDFs): one day.
  *
  * CloudFront doesn't run viewer-response functions on error responses, so
- * this never sees the 404 page.
+ * this never sees the 404 page: its `Cache-Control` comes from the response
+ * headers policy (`response-headers-policy.ts`).
  *
  * CloudFront's own edge caching is unaffected: it follows the cache policy,
  * and each deploy invalidates `/*`.

@@ -403,6 +403,46 @@
       "Type": "Custom::CrossRegionExportWriter",
       "UpdateReplacePolicy": "Delete",
     },
+    "ResponseHeaders84BC52D6": {
+      "Properties": {
+        "ResponseHeadersPolicyConfig": {
+          "Comment": "Security headers + Cache-Control for error pages",
+          "CustomHeadersConfig": {
+            "Items": [
+              {
+                "Header": "Cache-Control",
+                "Override": false,
+                "Value": "public, max-age=0, must-revalidate",
+              },
+            ],
+          },
+          "Name": "JasonDuffettNetSiteStackResponseHeaders10F08427",
+          "SecurityHeadersConfig": {
+            "ContentTypeOptions": {
+              "Override": false,
+            },
+            "FrameOptions": {
+              "FrameOption": "SAMEORIGIN",
+              "Override": false,
+            },
+            "ReferrerPolicy": {
+              "Override": false,
+              "ReferrerPolicy": "strict-origin-when-cross-origin",
+            },
+            "StrictTransportSecurity": {
+              "AccessControlMaxAgeSec": 31536000,
+              "Override": false,
+            },
+            "XSSProtection": {
+              "ModeBlock": true,
+              "Override": false,
+              "Protection": true,
+            },
+          },
+        },
+      },
+      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
+    },
     "jasonduffettnetaliasRecordsaApexE1289325": {
       "Properties": {
         "AliasTarget": {
@@ -816,7 +856,9 @@
                 },
               },
             ],
-            "ResponseHeadersPolicyId": "67f7725c-6f97-4210-82d7-5512b31e9d03",
+            "ResponseHeadersPolicyId": {
+              "Ref": "ResponseHeaders84BC52D6",
+            },
             "TargetOriginId": "JasonDuffettNetSiteStackjasonduffettnetcdnOrigin1B2C6508B",
             "ViewerProtocolPolicy": "redirect-to-https",
           },
