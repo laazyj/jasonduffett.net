@@ -203,9 +203,9 @@ export const REPORT_MARKER = "<!-- offsite-requests -->";
 const MAX_ROWS = 30;
 export const MAX_PAGES = 5;
 
-// Every cell is a code span, where GitHub's tables treat only \| as an escape:
-// escaping backslashes too would show them doubled.
-const cell = (/** @type {string} */ text) => text.replace(/\|/g, "\\|");
+// Backslashes too, or a "\|" in the text becomes "\\|" and ends the cell. A
+// backslash then shows doubled, which a table cell has no way to avoid.
+const cell = (/** @type {string} */ text) => text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 
 /** @param {OffsiteRequest[]} requests */
 function table(requests) {

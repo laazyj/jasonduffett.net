@@ -199,6 +199,13 @@ describe("renderComparison", () => {
     expect(markdown).toContain("| …and 3 more | | |");
     expect(markdown).toContain("`/p4/` +2 more |");
   });
+
+  it("escapes a backslash so it can't cancel a pipe's escape and end the cell", () => {
+    const { markdown } = renderComparison([
+      { key: "site", added: [request("https://x.example/?q=c\\|e")], kept: [], removed: [] },
+    ]);
+    expect(markdown).toContain("| `https://x.example/?q=c\\\\\\|e` | `<img src>` | `/` |");
+  });
 });
 
 describe("renderListing", () => {

@@ -117,8 +117,10 @@ jobs:
       changed: ${{ steps.scan.outputs.changed }}
       report: ${{ steps.scan.outputs.report }}
     steps:
+      # Two commits deep, for the base checkout below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: $/.github/actions/setup
@@ -127,14 +129,13 @@ jobs:
       - name: build the PR's sites
         run: npx nx run-many -t build --exclude=@jasonduffett-net/cdk
 
-      # Checked out after the PR's build, so nx in the PR's workspace never
-      # sees a second copy of every project.
+      # The checkout is GitHub's merge of the PR into the current base branch,
+      # so its first parent is exactly what the PR is merged onto (unlike
+      # pull_request.base.sha, which can lag behind). Added after the PR's
+      # build, so nx in the PR's workspace never sees a second copy of every
+      # project.
       - name: check out the base branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: .offsite-base
-          persist-credentials: false
+        run: git worktree add --detach .offsite-base HEAD^
 
       - name: build the base branch's sites
         working-directory: .offsite-base
