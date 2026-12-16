@@ -19,6 +19,7 @@
     "diff": "cdk diff",
     "check:redirects": "node scripts/check-redirects.mjs",
     "indexnow:ping": "node scripts/indexnow-ping.mjs",
+    "offsite-requests": "node scripts/offsite-requests.mjs",
     "smoke": "node scripts/smoke-test.mjs"
   },
   "nx": {
@@ -28,6 +29,11 @@
       "@jasonduffett-net/naomi"
     ],
     "targets": {
+      "offsite-requests": {
+        "dependsOn": [
+          "^build"
+        ]
+      },
       "synth": {
         "dependsOn": [
           "build",
