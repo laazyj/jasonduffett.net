@@ -27,8 +27,10 @@
   <link rel="apple-touch-icon" href="{{ '/apple-touch-icon.png' | rel }}" />
   <link rel="manifest" href="{{ '/site.webmanifest' | rel }}" />
   {# Preload the fonts that set text above the fold, so it doesn't reflow when they
-     arrive. A page can set its own list with `preloadFonts` in front matter. #}
-  {%- for font in preloadFonts or ["fraunces-italic", "source-serif-4"] %}
+     arrive (Caveat: the consent banner every first-time visitor sees, and the
+     homepage tagline). A page can set its own list with `preloadFonts` in front
+     matter; the category listings do, so keep them in step with this default. #}
+  {%- for font in preloadFonts or ["fraunces-italic", "source-serif-4", "caveat"] %}
   <link rel="preload" href="{{ ('/assets/fonts/' + font + '.woff2') | rel }}" as="font" type="font/woff2" crossorigin />
   {%- endfor %}
   <link rel="stylesheet" href="{{ '/assets/styles.css' | rel }}" />
