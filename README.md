@@ -183,6 +183,23 @@ npx nx affected -t build test lint       # only projects touched since main
 npx nx graph                             # open the task/dependency graph
 ```
 
+### Off-site requests
+
+```sh
+npm run site:offsite-requests   # build the sites, then list every request they make to another host
+```
+
+Anything a page fetches from another host on load (an image, a script, an
+iframe, a stylesheet, a preconnect) shows that host the reader's IP address,
+whatever they chose in the cookie banner. That's sometimes worth it, a video
+thumbnail say, but it should be a decision. So the `pr` workflow builds the
+PR and its base branch, compares them with
+[`scripts/offsite-requests.mjs`](packages/cdk/scripts/offsite-requests.mjs)
+(`--base <checkout>`), and keeps one comment on the PR listing what it adds,
+what it removes and what was already there. It's a warning only and never
+fails the build. It reads the built HTML and CSS, so a request a script makes
+at run time, such as the consent-gated analytics tag, isn't counted.
+
 ## Deploying
 
 Pushes to `main` deploy automatically — see [Continuous deployment](#continuous-deployment)
