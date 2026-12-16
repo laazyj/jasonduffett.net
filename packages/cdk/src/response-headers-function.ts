@@ -3,10 +3,11 @@ import type { InlineFunctionDefinition } from "@composurecdk/cloudfront";
 
 /**
  * Builds the source for a CloudFront Function (viewer-response stage) that
- * sets response headers by kind of file: `Cache-Control`, for browsers. Nothing in S3 carries
- * cache metadata, and without it browsers guess how long to keep a file from
- * its `Last-Modified`, which can pair a new page with a stale stylesheet after
- * a deploy.
+ * sets response headers by kind of file.
+ *
+ * `Cache-Control`, for browsers. Nothing in S3 carries cache metadata, and
+ * without it browsers guess how long to keep a file from its `Last-Modified`,
+ * which can pair a new page with a stale stylesheet after a deploy.
  *
  * - Content-versioned files (`?v=<hash>`): cache for a year. A change means a
  *   new URL.
@@ -15,8 +16,16 @@ import type { InlineFunctionDefinition } from "@composurecdk/cloudfront";
  *   deploy shows up straight away.
  * - Everything else (fonts, images, stylesheets, PDFs): one day.
  *
+ * `Content-Type: font/woff2` on web fonts. The site upload (`BucketDeployment`,
+ * an `aws s3 sync`) has no MIME mapping for `.woff2`, so S3 stores and serves
+ * them as `binary/octet-stream`. Fixing that in S3 instead would take a second,
+ * fonts-only deployment (`contentType` applies to a whole deployment), kept out
+ * of the first one's prune, with its own invalidation. The edge fix is one
+ * line and covers every site. If more unmapped types turn up, the metadata
+ * route wins.
+ *
  * CloudFront doesn't run viewer-response functions on error responses, so
- * this never sees the 404 page.
+ * this never sees the 404 page, and a missing font keeps the 404's type.
  *
  * CloudFront's own edge caching is unaffected: it follows the cache policy,
  * and each deploy invalidates `/*`.
@@ -30,10 +39,13 @@ export const CACHE_CONTROL = {
   day: "public, max-age=86400",
 } as const;
 
+export const FONT_TYPE = "font/woff2";
+
 export function buildResponseHeadersFunctionCode(): string {
   return `
 var CC = ${JSON.stringify(CACHE_CONTROL)};
 var PAGE = /\\.(html|xml|txt|json|webmanifest)$/;
+var FONT = /\\.woff2$/;
 
 function handler(event) {
   var req = event.request;
@@ -50,6 +62,7 @@ function handler(event) {
   }
 
   res.headers["cache-control"] = { value: value };
+  if (FONT.test(uri)) res.headers["content-type"] = { value: ${JSON.stringify(FONT_TYPE)} };
   return res;
 }
 `.trim();
