@@ -26,7 +26,7 @@ npm run naomi:build   # write ./dist
 | `assets/matrix.css`        | The index's styling, including the density ladder.                        |
 | `assets/sheet.css`         | The sheet's page geometry and type scale. Nothing else.                   |
 | `assets/matrix.js`         | The index's behaviour. The package's only browser script.                 |
-| `assets/fonts/`            | The four families, vendored so the sheet needs no network.                |
+| `assets/fonts/`            | The four families, vendored: the page and the sheet both set in them.     |
 | `scripts/build-sheet.mjs`  | Prints the sheet to PDF with the Chrome already on the machine.           |
 | `scripts/sheet-checks.mjs` | What has to be true of a sheet. The generator and the test share it.      |
 | `test/sheet.test.js`       | What stops a broken sheet being distributed.                              |

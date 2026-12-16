@@ -1,10 +1,11 @@
 # Vendored fonts
 
-The four families the index sets in, as local files. The hosted pages fetch the
-same faces from Google Fonts (`_includes/partials/head.njk`); the printable
-sheet must not, because a render that silently fell back to Georgia would
-produce a plausible-looking, wrong PDF and nothing would fail. Only
-[`../sheet.css`](../sheet.css) declares them.
+The four families the index sets in, as local files.
+[`../styles.css`](../styles.css) declares them, and both the hosted pages and
+the printable sheet load it, so neither reaches Google Fonts. For the pages,
+that means a view sends the reader's IP address to no third party. For the
+sheet, it means a render cannot silently fall back to Georgia and produce a
+plausible-looking, wrong PDF with nothing failing.
 
 | File                    | Family         | Used as     | Weights |
 | ----------------------- | -------------- | ----------- | ------- |
@@ -18,10 +19,14 @@ face with a weight range covers every weight the index asks for.
 
 ## Provenance
 
-Google Fonts' `latin` subset, fetched from the `css2` endpoint using the exact
-same family/weight query `head.njk` uses, so the sheet and the hosted pages set
-in the same faces. To refresh, request that URL with a browser user-agent and
-download the `woff2` each `latin` block points at.
+Google Fonts' `latin` subset, fetched from the `css2` endpoint with this query:
+
+```text
+https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Fraunces:ital,opsz,wght@1,9..144,800;1,9..144,900&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:wght@400;600;700&display=swap
+```
+
+To refresh, request that URL with a browser user-agent and download the `woff2`
+each `latin` block points at.
 
 ## Coverage
 
@@ -34,6 +39,9 @@ the PDF was generated on.
 This does not reach the reader: the fallback glyph is embedded like every other,
 so the distributed PDF renders identically everywhere. It only means the same
 sheet built on macOS and on Linux differs in that one arrow.
+
+The hosted pages need nothing else outside `latin`: their only such character is
+the same `→`, which falls back to a system font in the browser in the same way.
 
 ## Licence
 
