@@ -933,6 +933,7 @@
         "AutoPublish": true,
         "FunctionCode": "var CC = {"immutable":"public, max-age=31536000, immutable","revalidate":"public, max-age=0, must-revalidate","day":"public, max-age=86400"};
 var PAGE = /\.(html|xml|txt|json|webmanifest)$/;
+var FONT = /\.woff2$/;
 
 function handler(event) {
   var req = event.request;
@@ -949,6 +950,7 @@ function handler(event) {
   }
 
   res.headers["cache-control"] = { value: value };
+  if (FONT.test(uri)) res.headers["content-type"] = { value: "font/woff2" };
   return res;
 }",
         "FunctionConfig": {
