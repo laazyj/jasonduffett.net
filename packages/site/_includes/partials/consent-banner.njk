@@ -27,9 +27,8 @@
     function hide() { banner.hidden = true; }
     function set(value) {
       try { localStorage.setItem(KEY, value); } catch (e) {}
-      if (value === "granted" && typeof gtag === "function") {
-        gtag("consent", "update", { analytics_storage: "granted" });
-      }
+      if (value === "granted") jdAnalytics.grant();
+      else jdAnalytics.revoke();
       hide();
     }
     banner.addEventListener("click", function (e) {
