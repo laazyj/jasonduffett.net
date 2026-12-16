@@ -8,7 +8,8 @@
 //   3. Sitemap 200 + valid XML with at least one <loc>
 //   4. Sample of sitemap URLs all return 200
 //   5. Unknown path returns 404 + custom 404 page body, with a revalidating
-//      Cache-Control and the security headers
+//      Cache-Control and the security headers. The path is several segments
+//      deep, and the stylesheet the body links must load from there
 //   6. www -> apex 301 canonicalisation
 //   7. Each subsite's homepage: as 1
 //   8. Each subsite's unknown path returns 404 + custom 404 page body, as in 5
@@ -180,6 +181,26 @@ async function expectVersionedStylesheet(body, pageUrl, label) {
   expectCacheControl(res, CACHE_CONTROL.immutable, `${label} stylesheet`);
 }
 
+/**
+ * Request an unknown path and check the custom 404 page comes back with its
+ * headers. CloudFront serves that page at the URL that was missed, so its links
+ * must not be relative to /404.html: from a deep path, "../assets/…" lands on
+ * another missing path. So probe a deep path and check the stylesheet the body
+ * links, resolved against it as a browser would, loads.
+ *
+ * @param {string} baseUrl @param {string} marker @param {string} label
+ */
+async function expectNotFoundPage(baseUrl, marker, label) {
+  const id = `__smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const url = `${baseUrl}/${id}/x/x`;
+  const res = await request(url, { redirect: "follow" });
+  expect(res.status === 404, `${label} expected 404, got ${res.status}`);
+  const body = await res.text();
+  expect(body.includes(marker), `${label} body missing marker "${marker}" — wrong page served?`);
+  expectNotFoundHeaders(res, label);
+  await expectVersionedStylesheet(body, url, label);
+}
+
 /** @template T @param {T[]} items @param {number} n */
 function sample(items, n) {
   if (n <= 0 || items.length <= n) return [...items];
@@ -261,16 +282,8 @@ await step(
 );
 
 // -------- 5. 404 path serves custom 404 page --------
-await step("unknown path → 404 + custom 404 body", async () => {
-  const probePath = `/__smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const res = await request(`${BASE_URL}${probePath}`, { redirect: "follow" });
-  expect(res.status === 404, `expected 404, got ${res.status}`);
-  const body = await res.text();
-  expect(
-    body.includes(NOT_FOUND_MARKER),
-    `404 body missing marker "${NOT_FOUND_MARKER}" — wrong page served?`,
-  );
-  expectNotFoundHeaders(res, "404");
+await step("deep unknown path → 404 + custom 404 body + stylesheet", async () => {
+  await expectNotFoundPage(BASE_URL, NOT_FOUND_MARKER, "404");
 });
 
 // -------- 6. www → apex canonicalisation --------
@@ -348,17 +361,9 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
   );
 
   await step(
-    `${key} unknown path → 404 + custom 404 body`,
+    `${key} deep unknown path → 404 + custom 404 body + stylesheet`,
     async () => {
-      const probePath = `/__smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await request(`${baseUrl}${probePath}`, { redirect: "follow" });
-      expect(res.status === 404, `expected 404, got ${res.status}`);
-      const body = await res.text();
-      expect(
-        body.includes(notFoundMarker),
-        `${key} 404 body missing marker "${notFoundMarker}" — wrong page served?`,
-      );
-      expectNotFoundHeaders(res, `${key} 404`);
+      await expectNotFoundPage(baseUrl, notFoundMarker, `${key} 404`);
     },
     log,
   );
