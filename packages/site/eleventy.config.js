@@ -55,9 +55,7 @@ export default function (eleventyConfig) {
     md.enable(["replacements", "smartquotes"]);
   });
 
-  // Copies assets/ to /assets/ and static/ to the site root, and appends
-  // ?v=<content hash> to every reference to those files, in pages and in
-  // stylesheets, so the CDN can cache them for a year.
+  // Copies assets/ and static/ and versions links to them: README "Asset versioning".
   eleventyConfig.addPlugin(assetVersions, { passthrough: { assets: "/assets/", static: "/" } });
 
   eleventyConfig.addGlobalData("currentYear", () => new Date().getFullYear());

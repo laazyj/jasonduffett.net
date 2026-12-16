@@ -49,24 +49,6 @@ Set `GA_MEASUREMENT_ID` at build time to enable Google Analytics 4 and the cooki
 consent banner; leave it unset to ship the site without any analytics. See
 `packages/site/.env.example`.
 
-### Asset versioning
-
-Each site links its local files by plain path (`{{ '/assets/styles.css' | rel }}`),
-and the build appends `?v=<content hash>` — the first 10 hex characters of the
-file's sha256 — to every reference that resolves to a file in `assets/` or
-`static/`: `href`, `src` and `srcset` in pages, `url()` in `style` attributes
-and `<style>` blocks, and `url()` in the stylesheets themselves. A stylesheet is
-hashed after its own `url()`s are versioned, so a changed font changes the
-stylesheet's URL too. The URL changes only when the file does, so CloudFront and
-browsers can keep a `?v=` response for a year without a new page ever pairing
-with an old stylesheet.
-
-Pages, external URLs and anything that already has a query are left alone, as
-are the generated Open Graph cards (`/og/*.png`, written after the build and
-linked by absolute URL) and the paths inside `site.webmanifest`. The plugin
-lives in [`packages/asset-versions`](packages/asset-versions/index.js); the
-post-deploy smoke test checks each homepage's stylesheets carry `?v=`.
-
 ## Scripts
 
 Nx orchestrates all per-package work (build/test/typecheck/clean) and caches results. The
@@ -219,6 +201,29 @@ PR and its base branch, compares them with
 what it removes and what was already there. It's a warning only and never
 fails the build. It reads the built HTML and CSS, so a request a script makes
 at run time, such as the consent-gated analytics tag, isn't counted.
+
+## Asset versioning
+
+Each site links its local files by plain path (`{{ '/assets/styles.css' | rel }}`),
+and the build appends `?v=<content hash>`, the first 10 hex characters of the
+file's sha256, to every reference that names a file in `assets/` or `static/`:
+`src="…"` and `href="…"` in pages, `url()` anywhere in a page (such as a `style`
+attribute), and `url()` in the stylesheets themselves. A stylesheet is hashed
+after its own `url()`s are versioned, so a changed font changes the stylesheet's
+URL too. The URL changes only when the file does, so the viewer-response
+CloudFront Function in
+[`packages/cdk/src/response-headers-function.ts`](packages/cdk/src/response-headers-function.ts)
+marks every `?v=` response `public, max-age=31536000, immutable`, and a new page
+never pairs with an old stylesheet.
+
+Pages, external URLs and anything with a query or fragment are left alone, as
+are the generated Open Graph cards (`/og/*.png`, written after the build and
+linked by absolute URL) and the paths inside `site.webmanifest`. The plugin is
+[`packages/asset-versions`](packages/asset-versions/index.js), which each site
+registers in place of its passthrough copies. It finds stylesheets when the
+config loads, so a `.css` file added under `--watch` needs a restart. The
+post-deploy smoke test checks each homepage's stylesheet is linked with `?v=`
+and served immutable.
 
 ## Deploying
 
