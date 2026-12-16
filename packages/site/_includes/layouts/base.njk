@@ -26,6 +26,11 @@
   <link rel="icon" href="{{ '/favicon.svg' | rel }}" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="{{ '/apple-touch-icon.png' | rel }}" />
   <link rel="manifest" href="{{ '/site.webmanifest' | rel }}" />
+  {# Preload the fonts that set text above the fold, so it doesn't reflow when they
+     arrive. A page can set its own list with `preloadFonts` in front matter. #}
+  {%- for font in preloadFonts or ["fraunces-italic", "source-serif-4"] %}
+  <link rel="preload" href="{{ ('/assets/fonts/' + font + '.woff2') | rel }}" as="font" type="font/woff2" crossorigin />
+  {%- endfor %}
   <link rel="stylesheet" href="{{ '/assets/styles.css' | rel }}" />
   <link rel="alternate" type="application/rss+xml" href="{{ '/feed.xml' | rel }}" title="{{ site.title }}" />
   {% set ogImageUrl = site.url + (ogImage if ogImage else ('/og/' + page.fileSlug + '.png' if layout == 'layouts/post.njk' else site.defaultOgImage)) %}

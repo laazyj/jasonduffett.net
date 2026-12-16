@@ -10,5 +10,10 @@
 <meta name="tdm-reservation" content="1" />
 <meta name="tdm-policy" content="{{ site.copyrightUrl }}" />
 <link rel="license" href="{{ site.copyrightUrl }}" />
+{# Preload the fonts that set text above the fold, so it doesn't reflow when they
+   arrive. A page can set its own list with `preloadFonts` in front matter. #}
+{%- for font in preloadFonts %}
+<link rel="preload" href="{{ ('/assets/fonts/' + font + '.woff2') | rel }}" as="font" type="font/woff2" crossorigin />
+{%- endfor %}
 <link rel="stylesheet" href="{{ '/assets/styles.css' | rel }}" />
 {% include "partials/analytics.njk" %}
