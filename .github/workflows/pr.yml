@@ -60,8 +60,10 @@ jobs:
       CLARA_GA_MEASUREMENT_ID: ${{ vars.CLARA_GA_MEASUREMENT_ID }}
       NAOMI_GA_MEASUREMENT_ID: ${{ vars.NAOMI_GA_MEASUREMENT_ID }}
     steps:
+      # Two commits deep: cdk synth below needs the merge commit's parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: $/.github/actions/setup
@@ -75,14 +77,16 @@ jobs:
       # Synthesise the cloud assembly the diff action consumes. The nx synth
       # target builds the cdk package and the site first, writing to
       # packages/cdk/cdk.out. The sites' build-sha tag gets the base commit's
-      # SHA, so a PR that doesn't change a site shows no diff for it. GITHUB_*
-      # can't be set via env:, so it's overridden in the shell instead.
+      # SHA, so a PR that doesn't change a site shows no diff for it. The
+      # checkout is GitHub's merge of the PR into the current base branch, so
+      # the base commit is its first parent: pull_request.base.sha can lag
+      # behind it, and then every site shows a diff. GITHUB_* can't be set via
+      # env:, so it's overridden in the shell instead.
       - name: cdk synth
         env:
           CDK_DEFAULT_ACCOUNT: ${{ steps.aws.outputs.aws-account-id }}
           CDK_DEFAULT_REGION: ${{ env.AWS_REGION }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: GITHUB_SHA="$BASE_SHA" npm run cdk:synth
+        run: GITHUB_SHA="$(git rev-parse HEAD^)" npm run cdk:synth
 
       # Posts a single sticky PR comment with a collapsible, colour-coded diff
       # per stack. Pinned to the v2.0.9 commit SHA (third-party action in an
@@ -99,3 +103,82 @@ jobs:
           # deployed templates with the lookup role, the only one the diff role reaches.
           # It gives up the change set's replacement analysis.
           diffMethod: template-only
+
+  # Lists the requests the built sites make to other hosts on page load, and
+  # what this PR adds or removes, so a new one (a video thumbnail, an embed)
+  # is a decision rather than an accident. Warning only: findings never fail
+  # the job. Two jobs so the one that runs the PR's code (npm ci, the builds)
+  # holds no write token, and the one that comments runs none of it.
+  offsite-requests:
+    name: off-site requests
+    runs-on: ubuntu-latest
+    env:
+      # Same build inputs as deploy.yml, so the scan sees what's deployed.
+      GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
+      CLARA_GA_MEASUREMENT_ID: ${{ vars.CLARA_GA_MEASUREMENT_ID }}
+      NAOMI_GA_MEASUREMENT_ID: ${{ vars.NAOMI_GA_MEASUREMENT_ID }}
+    outputs:
+      changed: ${{ steps.scan.outputs.changed }}
+      report: ${{ steps.scan.outputs.report }}
+    steps:
+      # Two commits deep, for the base checkout below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
+
+      # Every site; cdk is the only other project with a build, and isn't one.
+      - name: build the PR's sites
+        run: npx nx run-many -t build --exclude=@jasonduffett-net/cdk
+
+      # The checkout is GitHub's merge of the PR into the current base branch,
+      # so its first parent is exactly what the PR is merged onto (unlike
+      # pull_request.base.sha, which can lag behind). Added after the PR's
+      # build, so nx in the PR's workspace never sees a second copy of every
+      # project.
+      - name: check out the base branch
+        run: git worktree add --detach .offsite-base HEAD^
+
+      - name: build the base branch's sites
+        working-directory: .offsite-base
+        run: |
+          npm ci
+          npx nx run-many -t build --exclude=@jasonduffett-net/cdk
+
+      - name: compare
+        id: scan
+        run: node packages/cdk/scripts/offsite-requests.mjs --base .offsite-base
+
+  offsite-requests-comment:
+    name: off-site requests comment
+    needs: offsite-requests
+    # Fork and bot PRs get a read-only token, so they keep the job summary and
+    # annotations without a comment.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.type == 'User'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      # One sticky comment: updated in place once it exists, and only created
+      # when the PR adds or removes an off-site request.
+      # The marker matches REPORT_MARKER in packages/cdk/scripts/_offsite.mjs.
+      - name: post or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED: ${{ needs.offsite-requests.outputs.changed }}
+          REPORT: ${{ needs.offsite-requests.outputs.report }}
+        run: |
+          ids=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.body | startswith("<!-- offsite-requests -->")) | .id')
+          id=${ids%%$'\n'*}
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GH_REPO/issues/comments/$id" -f body="$REPORT" > /dev/null
+          elif [ "$CHANGED" = "true" ]; then
+            gh api "repos/$GH_REPO/issues/$PR/comments" -f body="$REPORT" > /dev/null
+          fi

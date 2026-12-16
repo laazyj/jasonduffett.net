@@ -129,7 +129,8 @@ The CDK app is a single top-level `compose()` routed across five CloudFormation 
   against the hosted zone. `us-east-1` is an AWS requirement for certificates attached to
   CloudFront.
 - **`JasonDuffettNetSiteStack`** (`eu-west-2`) — S3 bucket, CloudFront distribution,
-  CloudFront Function (`www`→apex + old-URL 301s), bucket deployment of the Eleventy
+  CloudFront Functions (`www`→apex + old-URL 301s; `Cache-Control` by kind of file),
+  bucket deployment of the Eleventy
   output, apex/www alias records, and an SNS topic collecting site-region alarm
   notifications.
 - **`JasonDuffettNetUsEast1AlertsStack`** (`us-east-1`) — SNS topic shared by every
@@ -165,7 +166,7 @@ from these references, so no `addDependency` calls are needed.
 ### One-off scripts
 
 ```sh
-npm run site:smoke              # post-deploy smoke (homepage, versioned css, feed, sitemap, sample, 404, www→apex)
+npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, 404, www→apex, Cache-Control)
 npm run site:check-redirects    # validate live 301s match redirects.json
 npm run indexnow:ping           # notify search engines of fresh content
 ```
@@ -201,6 +202,23 @@ npx nx run @jasonduffett-net/cdk:test   # one project, one target
 npx nx affected -t build test lint       # only projects touched since main
 npx nx graph                             # open the task/dependency graph
 ```
+
+### Off-site requests
+
+```sh
+npm run site:offsite-requests   # build the sites, then list every request they make to another host
+```
+
+Anything a page fetches from another host on load (an image, a script, an
+iframe, a stylesheet, a preconnect) shows that host the reader's IP address,
+whatever they chose in the cookie banner. That's sometimes worth it, a video
+thumbnail say, but it should be a decision. So the `pr` workflow builds the
+PR and its base branch, compares them with
+[`scripts/offsite-requests.mjs`](packages/cdk/scripts/offsite-requests.mjs)
+(`--base <checkout>`), and keeps one comment on the PR listing what it adds,
+what it removes and what was already there. It's a warning only and never
+fails the build. It reads the built HTML and CSS, so a request a script makes
+at run time, such as the consent-gated analytics tag, isn't counted.
 
 ## Deploying
 

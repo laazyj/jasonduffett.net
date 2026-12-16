@@ -36,6 +36,7 @@ import {
 import { createTopicBuilder, type TopicBuilderResult } from "@composurecdk/sns";
 import { outputs } from "@composurecdk/cloudformation";
 
+import { responseHeadersFunction } from "./response-headers-function.js";
 import { HEALTH_CHECK_REGIONS } from "./system.js";
 
 /**
@@ -187,6 +188,7 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
               comment: "pretty-URL -> /index.html rewrite",
               recommendedAlarms: false,
             },
+            responseHeadersFunction(siteStack.stackName),
           ],
         })
         .errorResponses([
