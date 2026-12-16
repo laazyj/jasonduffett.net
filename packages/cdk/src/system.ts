@@ -37,6 +37,7 @@ import {
 import { createTopicBuilder, type TopicBuilderResult } from "@composurecdk/sns";
 import { outputs } from "@composurecdk/cloudformation";
 
+import { responseHeadersFunction } from "./response-headers-function.js";
 import { buildRedirectFunctionCode } from "./redirect-function.js";
 import { loadRedirects } from "./redirects.js";
 import { ZONE_RECORDS } from "./zone-records.js";
@@ -212,6 +213,7 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
               comment: "www->apex 301 + old-URL redirect map",
               recommendedAlarms: false,
             },
+            responseHeadersFunction(siteStack.stackName),
           ],
         })
         .errorResponses([

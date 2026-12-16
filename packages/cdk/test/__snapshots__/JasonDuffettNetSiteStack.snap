@@ -806,6 +806,15 @@
                   ],
                 },
               },
+              {
+                "EventType": "viewer-response",
+                "FunctionARN": {
+                  "Fn::GetAtt": [
+                    "jasonduffettnetcdnDefaultBehaviorViewerResponseFn5F2E8398",
+                    "FunctionARN",
+                  ],
+                },
+              },
             ],
             "ResponseHeadersPolicyId": "67f7725c-6f97-4210-82d7-5512b31e9d03",
             "TargetOriginId": "JasonDuffettNetSiteStackjasonduffettnetcdnOrigin1B2C6508B",
@@ -1024,6 +1033,37 @@ function handler(event) {
           "Runtime": "cloudfront-js-2.0",
         },
         "Name": "JasonDuffettNetSiteStack-redirect",
+      },
+      "Type": "AWS::CloudFront::Function",
+    },
+    "jasonduffettnetcdnDefaultBehaviorViewerResponseFn5F2E8398": {
+      "Properties": {
+        "AutoPublish": true,
+        "FunctionCode": "var CC = {"immutable":"public, max-age=31536000, immutable","revalidate":"public, max-age=0, must-revalidate","day":"public, max-age=86400"};
+var PAGE = /\.(html|xml|txt|json|webmanifest)$/;
+
+function handler(event) {
+  var req = event.request;
+  var res = event.response;
+  var uri = req.uri;
+  var value;
+
+  if (req.querystring && req.querystring.v) {
+    value = CC.immutable;
+  } else if (uri.lastIndexOf(".") < uri.lastIndexOf("/") || PAGE.test(uri)) {
+    value = CC.revalidate;
+  } else {
+    value = CC.day;
+  }
+
+  res.headers["cache-control"] = { value: value };
+  return res;
+}",
+        "FunctionConfig": {
+          "Comment": "Response headers by kind of file",
+          "Runtime": "cloudfront-js-2.0",
+        },
+        "Name": "JasonDuffettNetSiteStack-response-headers",
       },
       "Type": "AWS::CloudFront::Function",
     },

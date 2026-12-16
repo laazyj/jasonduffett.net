@@ -10,6 +10,8 @@
 //   6. www -> apex 301 canonicalisation
 //   7. Each subsite's homepage 200 + title + matching <meta name="build-sha">
 //   8. Each subsite's unknown path returns 404 + custom 404 page body
+//   9. Cache-Control: pages revalidate (apex and subsites), an unversioned
+//      file keeps a day, the same file with ?v= a year
 //
 // Env:
 //   BASE_URL          default https://jasonduffett.net
@@ -27,6 +29,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { CACHE_CONTROL } from "../src/response-headers-function.ts";
 import {
   CANONICAL_HOST,
   fetchWithTimeout,
@@ -119,6 +122,13 @@ async function request(url, init = {}) {
   return fetchWithTimeout(url, { redirect: "manual", ...init });
 }
 
+// Exact match, so a doubled header ("a, b") fails rather than passing a
+// substring check.
+function expectCacheControl(res, expected, label) {
+  const cc = res.headers.get("cache-control");
+  expect(cc === expected, `${label} Cache-Control is "${cc}", expected "${expected}"`);
+}
+
 function expect(cond, message) {
   if (!cond) throw new Error(message);
 }
@@ -154,6 +164,7 @@ await step("homepage 200 + title" + (EXPECTED_SHA ? " + build-sha" : ""), async 
     expect(res.status === 200, `expected 200, got ${res.status}`);
     const ct = res.headers.get("content-type") ?? "";
     expect(ct.includes("text/html"), `expected text/html content-type, got "${ct}"`);
+    expectCacheControl(res, CACHE_CONTROL.revalidate, "homepage");
     const body = await res.text();
     expect(body.includes(SITE_TITLE), `homepage missing site title "${SITE_TITLE}"`);
     if (EXPECTED_SHA) {
@@ -236,6 +247,19 @@ if (checkWww) {
   console.log(`  - www → apex skipped (BASE_URL host ${apex} != ${CANONICAL_HOST})`);
 }
 
+// -------- 9. Cache-Control on files (set by the viewer-response function) --------
+// The function decides by the ?v= query alone, so any file shows both cases.
+await step("cache-control: unversioned file a day, ?v= a year", async () => {
+  for (const [path, expected] of [
+    ["/favicon.ico", CACHE_CONTROL.day],
+    ["/favicon.ico?v=smoke", CACHE_CONTROL.immutable],
+  ]) {
+    const res = await request(`${BASE_URL}${path}`, { method: "HEAD" });
+    expect(res.status === 200, `${path} → ${res.status}`);
+    expectCacheControl(res, expected, path);
+  }
+});
+
 // -------- 7/8. Subsites (clara., naomi.) --------
 // One subsite's probes are independent of another's — different origins,
 // different distributions — and each homepage probe can spend up to
@@ -254,6 +278,7 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
         expect(res.status === 200, `expected 200, got ${res.status}`);
         const ct = res.headers.get("content-type") ?? "";
         expect(ct.includes("text/html"), `expected text/html content-type, got "${ct}"`);
+        expectCacheControl(res, CACHE_CONTROL.revalidate, `${key} homepage`);
         const body = await res.text();
         expect(body.includes(title), `${key} homepage missing site title "${title}"`);
         if (EXPECTED_SHA) {
