@@ -302,8 +302,14 @@ keys in GitHub. The OIDC provider and the CI roles are managed as a CDK stack
 
 ### CI bootstrap (one-time)
 
-After the standard `cdk bootstrap` in [First-time setup](#first-time-setup), deploy the
-OIDC stack locally:
+After the standard `cdk bootstrap` in [First-time setup](#first-time-setup), create the
+`production` environment in GitHub (Settings → Environments → New environment), with
+deployment branches limited to `main`. Add no required reviewers, or every push to `main`
+waits for approval. Do this **before** deploying the OIDC stack: the deploy role trusts any
+job that names this environment, and GitHub creates an unprotected one the first time a
+workflow names it.
+
+Then deploy the OIDC stack locally:
 
 ```sh
 ALERT_EMAIL=you@example.com npm run cdk:deploy:stack -- JasonDuffettNetCiOidcStack
@@ -327,8 +333,11 @@ whenever `packages/cdk/src/stacks/ci-oidc-stack.ts` changes. Configure GitHub:
 
 There are two roles, one per trust level, and each trusts one exact subject claim:
 
-- `GitHubActionsDeployRole` trusts only `repo:laazyj/jasonduffett.net:ref:refs/heads/main`
+- `GitHubActionsDeployRole` trusts only `repo:laazyj/jasonduffett.net:environment:production`
   and may assume CDK's deploy, publishing and lookup roles. Only `deploy.yml` uses it.
+  Trusting the environment rather than the `main` branch keeps out other workflows that run
+  on `main` and can mint a token, such as `claude.yml` (issue and comment events run on the
+  default branch).
 - `GitHubActionsDiffRole` trusts only `repo:laazyj/jasonduffett.net:pull_request` and may
   assume only CDK's read-only lookup role. `pr.yml` uses it, with a template-only diff (a
   change-set diff needs the deploy role).
