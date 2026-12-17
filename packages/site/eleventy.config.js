@@ -78,21 +78,6 @@ export default function (eleventyConfig) {
     fs.readFileSync(path.join(__dirname, relPath), "utf8"),
   );
 
-  // Convert a root-absolute path ("/assets/x.css") into a path relative to
-  // the current page. Lets the site render under any URL prefix — including
-  // raw.githack preview links — without a build-time pathPrefix flag.
-  eleventyConfig.addFilter("rel", function (target) {
-    if (typeof target !== "string" || !target.startsWith("/")) return target;
-    const pageUrl =
-      (this.page && this.page.url) || (this.ctx && this.ctx.page && this.ctx.page.url) || "/";
-    // CloudFront serves the 404 page at whatever URL was missed, so a link
-    // relative to /404.html breaks two segments down. It links root-absolute.
-    if (pageUrl === "/404.html") return target;
-    const depth = pageUrl.split("/").filter(Boolean).length;
-    const prefix = depth === 0 ? "./" : "../".repeat(depth);
-    return prefix + target.replace(/^\//, "");
-  });
-
   const toDate = (date) => (date instanceof Date ? date : new Date(date));
 
   eleventyConfig.addFilter("readableDate", (date) =>

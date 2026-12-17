@@ -2,7 +2,7 @@
   "name": "@jasonduffett-net/asset-versions",
   "version": "1.0.0",
   "private": true,
-  "description": "Eleventy plugin shared by the sites: content-versioned (?v=<hash>) URLs for their passthrough files.",
+  "description": "Eleventy plugin shared by the sites: content-versioned (?v=<hash>) URLs for their passthrough files, and the rel filter that links them page-relative.",
   "type": "module",
   "exports": "./index.js",
   "scripts": {

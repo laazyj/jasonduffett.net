@@ -55,3 +55,9 @@ it("versions a page's references by the bytes in the output, and changes nothing
       .replace("photo.webp", `photo.webp?v=${versionOf("assets/photo.webp")}`),
   );
 });
+
+it("adds the rel filter, whose page-relative links are versioned", () => {
+  expect(built("notes/index.html").trim()).toBe(
+    `<img src="../assets/photo.webp?v=${versionOf("assets/photo.webp")}" />`,
+  );
+});

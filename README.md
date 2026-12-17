@@ -30,8 +30,9 @@ Security issues: see [`SECURITY.md`](SECURITY.md).
   the Native AI Operational Maturity Index. See
   [`packages/naomi/README.md`](packages/naomi/README.md).
 - `packages/asset-versions` — Eleventy plugin the three sites share: copies
-  `assets/` and `static/` into the build and content-versions every link to
-  them. See [Asset versioning](#asset-versioning).
+  `assets/` and `static/` into the build, content-versions every link to
+  them, and adds the `rel` filter for page-relative links. See
+  [Asset versioning](#asset-versioning).
 
 ## Site — develop locally
 
@@ -205,11 +206,14 @@ at run time, such as the consent-gated analytics tag, isn't counted.
 
 ## Asset versioning
 
-Each site links its local files by plain path (`{{ '/assets/styles.css' | rel }}`),
-and the build appends `?v=<content hash>`, the first 10 hex characters of the
-file's sha256, to every reference that names a file in `assets/` or `static/`:
-`src="…"` and `href="…"` in pages, `url()` anywhere in a page (such as a `style`
-attribute), and `url()` in the stylesheets themselves. A stylesheet is hashed
+Each site links its local files by plain path (`{{ '/assets/styles.css' | rel }}`).
+The `rel` filter makes the path relative to the page, so a built site renders
+under any URL prefix; the 404 page, which CloudFront serves at whatever URL was
+missed, links root-absolute instead. The build appends `?v=<content hash>`,
+the first 10 hex characters of the file's sha256, to every reference that
+names a file in `assets/` or `static/`: `src="…"` and `href="…"` in pages,
+`url()` anywhere in a page (such as a `style` attribute), and `url()` in the
+stylesheets themselves. A stylesheet is hashed
 after its own `url()`s are versioned, so a changed font changes the stylesheet's
 URL too. The URL changes only when the file does, so the viewer-response
 CloudFront Function in

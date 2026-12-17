@@ -23,21 +23,6 @@ export default function (eleventyConfig) {
     sha: process.env.GITHUB_SHA || "dev",
   }));
 
-  // Convert a root-absolute path ("/assets/x.css") into one relative to the
-  // current page, so the site renders under any URL prefix without a build-time
-  // pathPrefix. Mirrors the filter on the parent site.
-  eleventyConfig.addFilter("rel", function (target) {
-    if (typeof target !== "string" || !target.startsWith("/")) return target;
-    const pageUrl =
-      (this.page && this.page.url) || (this.ctx && this.ctx.page && this.ctx.page.url) || "/";
-    // CloudFront serves the 404 page at whatever URL was missed, so a link
-    // relative to /404.html breaks two segments down. It links root-absolute.
-    if (pageUrl === "/404.html") return target;
-    const depth = pageUrl.split("/").filter(Boolean).length;
-    const prefix = depth === 0 ? "./" : "../".repeat(depth);
-    return prefix + target.replace(/^\//, "");
-  });
-
   return {
     dir: {
       input: "content",
