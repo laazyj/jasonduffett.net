@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs";
 
+import { rel } from "./rel.js";
 import { createVersioner } from "./versioner.js";
 
 /*
@@ -26,10 +27,18 @@ import { createVersioner } from "./versioner.js";
 
   Stylesheets are found when the config loads: a .css file added during
   `--watch` needs a restart.
+
+  It also adds the `rel` filter, which templates link local files and pages
+  through: `{{ '/assets/styles.css' | rel }}` is "../assets/styles.css" on
+  /notes/. Relative links let a built site render under any URL prefix, such
+  as a raw.githack preview, without a build-time pathPrefix, and versioning
+  resolves them against the same page URL. Anything not root-absolute passes
+  through, and /404.html, served at any missed URL, links root-absolute.
 */
 export default function assetVersions(eleventyConfig, { passthrough }) {
   const versioner = createVersioner({ passthrough });
   eleventyConfig.on("eleventy.before", versioner.clear);
+  eleventyConfig.addFilter("rel", rel);
 
   // The stylesheet templates below are 11ty.js, which a site may not enable.
   eleventyConfig.addTemplateFormats("11ty.js");
