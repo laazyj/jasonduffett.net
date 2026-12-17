@@ -9,6 +9,7 @@
     "build": "eleventy",
     "start": "eleventy --serve --quiet",
     "pdf": "node scripts/build-sheet.mjs",
+    "og": "node scripts/build-og.mjs",
     "test": "vitest run",
     "coverage": "vitest run --coverage"
   },
@@ -44,6 +45,9 @@
         "dependsOn": [
           "build"
         ]
+      },
+      "og": {
+        "cache": false
       }
     }
   },

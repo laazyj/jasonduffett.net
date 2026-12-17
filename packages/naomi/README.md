@@ -28,9 +28,11 @@ npm run naomi:build   # write ./dist
 | `assets/matrix.js`         | The index's behaviour. The package's only browser script.                                  |
 | `assets/fonts/`            | The four families, vendored: the page and the sheet both set in them.                      |
 | `scripts/build-sheet.mjs`  | Prints the sheet to PDF with the Chrome already on the machine.                            |
+| `scripts/build-og.mjs`     | Renders the link-preview card, `static/og.png`, with the same Chrome.                      |
+| `scripts/chrome.mjs`       | Finds that Chrome, for both.                                                               |
 | `scripts/sheet-checks.mjs` | What has to be true of a sheet. The generator and the test share it.                       |
 | `test/sheet.test.js`       | What stops a broken sheet being distributed.                                               |
-| `static/`                  | Served from the site root: `favicon.svg`, the IndexNow key, `downloads/`.                  |
+| `static/`                  | Served from the site root: the favicons, `og.png`, the IndexNow key, `downloads/`.         |
 
 ## The data source
 
@@ -158,6 +160,10 @@ Three details there are load-bearing and look like mistakes:
 npm run naomi:pdf     # writes static/downloads/naomi-v<version>.pdf
 npm test              # asserts it is one A3 page and nothing is missing
 ```
+
+The link-preview card, `static/og.png`, shows the title, the tagline and the
+levels, so re-run `npm run naomi:og` whenever the sheet is rebuilt for a model
+change. It uses the same Chrome.
 
 **Chrome has to be on the machine.** Nothing is bundled: `--print-to-pdf`
 honours the `@page` size and paints backgrounds, which is all the sheet needs,
