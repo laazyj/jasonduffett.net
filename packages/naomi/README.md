@@ -30,7 +30,7 @@ npm run naomi:build   # write ./dist
 | `scripts/build-sheet.mjs`  | Prints the sheet to PDF with the Chrome already on the machine.                            |
 | `scripts/sheet-checks.mjs` | What has to be true of a sheet. The generator and the test share it.                       |
 | `test/sheet.test.js`       | What stops a broken sheet being distributed.                                               |
-| `static/`                  | Served from the site root: `favicon.svg`, the IndexNow key, `downloads/`.                  |
+| `static/`                  | Served from the site root: the favicons, the IndexNow key, `downloads/`.                   |
 
 ## The data source
 
