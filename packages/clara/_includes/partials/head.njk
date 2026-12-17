@@ -6,6 +6,21 @@
 <meta name="theme-color" content="{{ themeColor or '#fef6ef' }}" />
 <meta name="build-sha" content="{{ build.sha }}" />
 <link rel="canonical" href="{{ site.url }}{{ page.url }}" />
+{# Link previews. og.jpg is the story's opening screen: the built home page
+   screenshotted at a 1200×630 viewport with `.scroll-cue { visibility: hidden }`,
+   saved as a progressive JPEG at quality 85. Re-shoot it, and update the alt
+   text, if the hero art or the story's title changes. #}
+<meta property="og:title" content="{{ title or site.title }}" />
+<meta property="og:description" content="{{ site.description }}" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="{{ site.url }}{{ page.url }}" />
+<meta property="og:site_name" content="{{ site.title }}" />
+<meta property="og:locale" content="{{ site.language | replace('-', '_') }}" />
+<meta property="og:image" content="{{ site.url }}/og.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Amy, in a red jumper, faces a row of tall trees under the title Amy &amp; the Rain Forest." />
+<meta name="twitter:card" content="summary_large_image" />
 <meta name="copyright" content="{{ site.copyright }}" />
 <meta name="tdm-reservation" content="1" />
 <meta name="tdm-policy" content="{{ site.copyrightUrl }}" />
