@@ -149,7 +149,7 @@ from these references, so no `addDependency` calls are needed.
 ### One-off scripts
 
 ```sh
-npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, 404 headers, www→apex, Cache-Control, font MIME type)
+npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, deep-path 404 headers + stylesheet, www→apex, Cache-Control, font MIME type)
 npm run site:check-redirects    # validate live 301s match redirects.json
 npm run indexnow:ping           # notify search engines of fresh content
 ```
