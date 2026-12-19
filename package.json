@@ -47,7 +47,7 @@
     "packages/*"
   ],
   "devDependencies": {
-    "@composurecdk/eslint-plugin": "^0.15.0",
+    "@composurecdk/eslint-plugin": "^0.17.1",
     "@eslint/js": "^10.0.1",
     "@eslint/markdown": "^8.0.3",
     "@nx/js": "24.1.1",
