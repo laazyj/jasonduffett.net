@@ -34,6 +34,6 @@
     "@11ty/eleventy-plugin-syntaxhighlight": "^5.0.0",
     "@jasonduffett-net/asset-versions": "*",
     "@resvg/resvg-js": "^2.6.2",
-    "satori": "^0.64.3"
+    "satori": "^0.67.1"
   }
 }
