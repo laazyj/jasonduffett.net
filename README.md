@@ -107,7 +107,7 @@ CDK (`cdk:*`) — each runs build + site build first via Nx's task graph:
 The CDK app is a single top-level `compose()` routed across five CloudFormation stacks:
 
 - **`JasonDuffettNetDnsStack`** (`eu-west-2`) — Route 53 hosted zone + all DNS records
-  (A, CNAME, MX, TXT). Route 53 is a global service; the region choice is cosmetic.
+  (A, CNAME, MX, NS, TXT). Route 53 is a global service; the region choice is cosmetic.
 - **`JasonDuffettNetCertStack`** (`us-east-1`) — ACM certificate for apex + www, DNS-validated
   against the hosted zone. `us-east-1` is an AWS requirement for certificates attached to
   CloudFront.
