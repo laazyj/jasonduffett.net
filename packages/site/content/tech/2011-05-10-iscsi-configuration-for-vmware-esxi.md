@@ -3,7 +3,7 @@ title: "Recommended iSCSI configuration for VMware ESXi"
 date: 2011-05-10
 series: iscsi-vmware
 seriesPart: 1
-summary: "I’ve recently been working with a couple of VMware environments using Dell EqualLogic and MD3000i iSCSI SANs, and developed the attached PowerShell script fo…"
+summary: "A PowerShell script that configures ESXi hosts for iSCSI SANs, with jumbo frames and multi-path I/O."
 originalUrl: "https://jasonduffett.net/post/5356826166/iscsi-configuration-for-vmware-esxi"
 originalId: "5356826166"
 tags:
@@ -11,7 +11,7 @@ tags:
   - vmware
 ---
 
-I’ve recently been working with a couple of VMware environments using Dell EqualLogic and MD3000i iSCSI SANs, and developed the attached PowerShell script for configuring the ESXi hosts to connect to them.
+I’ve recently been working with a couple of VMware environments using Dell EqualLogic and MD3000i iSCSI SANs, and developed the PowerShell script below for configuring the ESXi hosts to connect to them.
 
 To optimise iSCSI traffic there are many things you should configure in your iSCSI ethernet network but for the ESXi hosts, the important things are:
 
@@ -37,8 +37,9 @@ The script will configure the following on the specified ESXi host:
 - Create a virtual switch for iSCSI traffic and bind the physical NICs to it.
 - Configure the virtual switch to use jumbo frames.
 - Create and configure VMkernel ports and NIC bindings for MPIO.
+- Enable the Software iSCSI adaptor and bind it to the VMkernel ports.
 
-The full script can be downloaded from [here](https://github.com/laazyj/blogAttachments/raw/master/esxi_iscsi_configuration.ps1). The script has been developed and tested with ESXi 4.1 update 1, using PowerCLI 4.1.1.
+The script has been developed and tested with ESXi 4.1 update 1, using PowerCLI 4.1.1.
 
 _Note: If you are using a free version of ESXi then PowerCLI commands are read-only, you should switch your ESXi to use an evaluation license before running the scripts and switch it back to the free license afterwards._
 
@@ -68,7 +69,6 @@ Configure the script for your environment:
 - Enter the IP addresses for the iSCSI NICs
 - The name of the iSCSI virtual switch
 - MTU size for jumbo frames, 9000 is usually good but ensure you have configured your switches and SAN with the same value.
-- Enable the Software iSCSI adaptor and bind it to the VMkernel ports
 
 ```powershell
 ### Global Script Variables ###
@@ -241,6 +241,19 @@ for ($i = 0; $i -lt $iscsiIps.Length; $i++) {
 Configure NIC teaming on each of the VMkernel ports so that they have 1 active adaptor each and no standby. This is the configuration recommended by Dell & VMware for MPIO.
 
 ```powershell
+Write-Host "Checking Software iSCSI initiator"
+$vmhostStorage = Get-VMHostStorage -VMHost $VMhost
+if (!$vmhostStorage.SoftwareIScsiEnabled) {
+	Write-Host -ForegroundColor green "Enabling Software iSCSI initiator"
+	$vmhostStorage | Set-VMHostStorage -SoftwareIScsiEnabled $true
+	#sleep while iSCSI starts up
+	Start-Sleep -Seconds 30
+}
+```
+
+Enable the software iSCSI initiator if it isn’t already enabled, and give it time to start.
+
+```powershell
 # Get Software iSCSI Adaptor HBA number
 Write-Host "Checking iSCSI HBA"
 $iscsiHba = $VMhost | Get-VMHostHba | Where-object { $_.Type -match "IScsi" } | Where-object { $_.Model -match "iSCSI Software Adapter" }
@@ -259,6 +272,6 @@ $iscsiIps | Foreach-object {
 Disconnect-VMHost
 ```
 
-Enable the iSCSI Software Adaptor and bind it to the VMkernel ports. PowerCLI doesn’t include any cmdlets to do this so I use an EsxCli object.
+Bind the iSCSI Software Adaptor to the VMkernel ports. PowerCLI doesn’t include any cmdlets to do this so I use an EsxCli object.
 
 VMware’s iSCSI SAN Configuration documentation can be found [here](http://www.vmware.com/pdf/vsphere4/r40/vsp_40_iscsi_san_cfg.pdf).
