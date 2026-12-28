@@ -358,6 +358,23 @@
       },
       "Type": "AWS::Route53::RecordSet",
     },
+    "jasonduffettnetrecordsnsinstitute2601FFD4": {
+      "Properties": {
+        "HostedZoneId": {
+          "Ref": "HostedZone",
+        },
+        "Name": "institute.jasonduffett.net.",
+        "ResourceRecords": [
+          "ns-1821.awsdns-35.co.uk.",
+          "ns-1412.awsdns-48.org.",
+          "ns-92.awsdns-11.com.",
+          "ns-870.awsdns-44.net.",
+        ],
+        "TTL": "1800",
+        "Type": "NS",
+      },
+      "Type": "AWS::Route53::RecordSet",
+    },
     "jasonduffettnetrecordstxtApex49678965": {
       "Properties": {
         "HostedZoneId": {

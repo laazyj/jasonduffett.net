@@ -302,6 +302,27 @@ describe("app synthesis", () => {
     });
   });
 
+  describe("cross-account delegation", () => {
+    // Exact on purpose: a wrong name server takes the subdomain offline, or
+    // hands it to whoever controls that server.
+    it("delegates institute.jasonduffett.net to its zone's four name servers", () => {
+      stackTemplate(app, "JasonDuffettNetDnsStack").hasResourceProperties(
+        "AWS::Route53::RecordSet",
+        {
+          Type: "NS",
+          Name: "institute.jasonduffett.net.",
+          HostedZoneId: { Ref: "HostedZone" },
+          ResourceRecords: [
+            "ns-1821.awsdns-35.co.uk.",
+            "ns-1412.awsdns-48.org.",
+            "ns-92.awsdns-11.com.",
+            "ns-870.awsdns-44.net.",
+          ],
+        },
+      );
+    });
+  });
+
   describe.each(SUBSITES)("$subdomain subsite", ({ name, subdomain }) => {
     it("issues a dedicated certificate for the subdomain", () => {
       stackTemplate(app, `JasonDuffettNet${name}CertStack`).hasResourceProperties(
