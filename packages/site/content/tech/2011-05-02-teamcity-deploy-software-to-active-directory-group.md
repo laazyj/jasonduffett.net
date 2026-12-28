@@ -171,5 +171,3 @@ For each computer we identified, do the following:
 5. Restart the service on the remote computer.
 
 This script can now be used in a TeamCity build configuration to deploy from an artifact of a previous successful build.
-
-You can download the full PowerShell script at GitHub: [deploy_updated_service.ps1](https://github.com/laazyj/blogAttachments/raw/master/deploy_updated_service.ps1)
