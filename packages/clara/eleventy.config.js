@@ -1,5 +1,6 @@
 import process from "node:process";
 import assetVersions from "@jasonduffett-net/asset-versions";
+import consent from "@jasonduffett-net/consent";
 
 export default function (eleventyConfig) {
   eleventyConfig.amendLibrary("md", (md) => {
@@ -11,6 +12,9 @@ export default function (eleventyConfig) {
   // static/ is served at the site root (e.g. the IndexNow domain-ownership
   // key), mirroring the parent site.
   eleventyConfig.addPlugin(assetVersions, { passthrough: { assets: "/assets/", static: "/" } });
+
+  // The consent banner's script and the analytics loader it gates.
+  eleventyConfig.addPlugin(consent);
 
   eleventyConfig.addGlobalData("currentYear", () => new Date().getFullYear());
   // Distinct GA4 property from the main site — its own measurement ID, injected

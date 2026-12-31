@@ -850,9 +850,23 @@
     "jasonduffettnetnaomicdnDefaultBehaviorViewerRequestFnD60DEE02": {
       "Properties": {
         "AutoPublish": true,
-        "FunctionCode": "function handler(event) {
+        "FunctionCode": "var CONSENT = {"path":"/consent","cookie":"jd-consent-v1","attributes":"Max-Age=15552000; Path=/; Secure; SameSite=Lax","header":"x-consent","cacheControl":"no-store"};
+
+function consentResponse(req) {
+  var choice = req.querystring.v && req.querystring.v.value;
+  var headers = { "cache-control": { value: CONSENT.cacheControl } };
+  if (!req.headers[CONSENT.header] || (choice !== "granted" && choice !== "denied")) {
+    return { statusCode: 400, statusDescription: "Bad Request", headers: headers };
+  }
+  var cookies = {};
+  cookies[CONSENT.cookie] = { value: choice, attributes: CONSENT.attributes };
+  return { statusCode: 204, statusDescription: "No Content", headers: headers, cookies: cookies };
+}
+
+function handler(event) {
   var req = event.request;
   var uri = req.uri;
+  if (uri === CONSENT.path) return consentResponse(req);
   if (uri.endsWith("/")) {
     req.uri = uri + "index.html";
   } else if (uri.lastIndexOf(".") < uri.lastIndexOf("/")) {
@@ -861,7 +875,7 @@
   return req;
 }",
         "FunctionConfig": {
-          "Comment": "pretty-URL -> /index.html rewrite",
+          "Comment": "consent endpoint + pretty-URL -> /index.html rewrite",
           "Runtime": "cloudfront-js-2.0",
         },
         "Name": "JasonDuffettNetNaomiSiteStack-rewrite",

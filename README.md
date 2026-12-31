@@ -33,6 +33,10 @@ Security issues: see [`SECURITY.md`](SECURITY.md).
   `assets/` and `static/` into the build, content-versions every link to
   them, and adds the `rel` filter for page-relative links. See
   [Asset versioning](#asset-versioning).
+- `packages/consent` — Eleventy plugin the three sites share: the cookie consent
+  script and the Google Analytics loader it gates. The choice is kept in a cookie
+  set by the `/consent` endpoint in
+  [`packages/cdk/src/consent-endpoint.ts`](packages/cdk/src/consent-endpoint.ts).
 
 ## Site — develop locally
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import rssPlugin from "@11ty/eleventy-plugin-rss";
 import syntaxHighlight from "@11ty/eleventy-plugin-syntaxhighlight";
 import assetVersions from "@jasonduffett-net/asset-versions";
+import consent from "@jasonduffett-net/consent";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,6 +58,9 @@ export default function (eleventyConfig) {
 
   // Copies assets/ and static/ and versions links to them: README "Asset versioning".
   eleventyConfig.addPlugin(assetVersions, { passthrough: { assets: "/assets/", static: "/" } });
+
+  // The consent banner's script and the analytics loader it gates.
+  eleventyConfig.addPlugin(consent);
 
   eleventyConfig.addGlobalData("currentYear", () => new Date().getFullYear());
   eleventyConfig.addGlobalData("categories", CATEGORIES);
