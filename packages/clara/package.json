@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@11ty/eleventy": "^3.1.8",
-    "@jasonduffett-net/asset-versions": "*"
+    "@jasonduffett-net/asset-versions": "*",
+    "@jasonduffett-net/consent": "*"
   }
 }

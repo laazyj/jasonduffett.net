@@ -38,6 +38,7 @@ The composition lives in [`src/system.ts`](./src/system.ts) under the single
 | [`src/subsite.ts`](./src/subsite.ts)                           | One reusable `compose(...)` graph per subsite (`clara.`, `naomi.`): own zone, cert, bucket, distribution, health check and alert topics.                          |
 | [`src/stacks/ci-oidc-stack.ts`](./src/stacks/ci-oidc-stack.ts) | Standalone OIDC provider + GitHub Actions deploy role (`main`) and read-only diff role (PRs).                                                                     |
 | [`src/redirect-function.ts`](./src/redirect-function.ts)       | The CloudFront viewer-request function source itself: `www`→apex, old-URL 301s, directory→index rewrite. Only the string between the backticks ships to the edge. |
+| [`src/consent-endpoint.ts`](./src/consent-endpoint.ts)         | `/consent`, which stores the reader's cookie choice. Included in every site's viewer-request function.                                                            |
 | [`src/redirects.ts`](./src/redirects.ts)                       | Synth-time loader and validator for `redirects.json`. Not deployed to CloudFront.                                                                                 |
 | [`src/zone-records.ts`](./src/zone-records.ts)                 | DNS records for the zone (mail, DKIM, verification tokens). Apex and `www` ALIASes are added in `system.ts` because they depend on the CloudFront distribution.   |
 | [`redirects.json`](./redirects.json)                           | Map of legacy URL paths → new paths. Compiled into the CloudFront Function at synth time, after validation by `src/redirects.ts`.                                 |
@@ -105,7 +106,7 @@ template — is unaffected.
 npx nx run @jasonduffett-net/cdk:test
 ```
 
-Two test files:
+The main test files:
 
 - [`test/app.test.ts`](./test/app.test.ts) — synthesises every stack, snapshots
   the CloudFormation, and adds functional assertions for invariants that
@@ -115,6 +116,9 @@ Two test files:
   of [`redirects.json`](./redirects.json) at build time, so bad data fails
   the test rather than reaching the deployed CloudFront Function (which
   has a sub-millisecond CPU budget per request).
+
+- [`test/consent-client.test.mjs`](./test/consent-client.test.mjs) — runs the sites'
+  consent script (`packages/consent`) against the deployed endpoint source.
 
 After intentional infra changes, regenerate snapshots with
 `npx nx run @jasonduffett-net/cdk:test -- -u`.

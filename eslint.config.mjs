@@ -76,6 +76,8 @@ export default defineConfig(
         history: "readonly",
         location: "readonly",
         matchMedia: "readonly",
+        localStorage: "readonly",
+        fetch: "readonly",
       },
     },
   },
