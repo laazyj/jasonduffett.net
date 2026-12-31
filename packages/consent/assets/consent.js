@@ -2,6 +2,8 @@
 window.jdConsent = function (ID) {
   const KEY = "jd-consent-v1";
   const DISABLE_GA = "ga-disable-" + ID;
+  // The cookie's Max-Age, in packages/cdk/src/consent-endpoint.ts.
+  const MAX_AGE_MS = 15552000 * 1000;
   let loaded = false;
   let request;
 
@@ -15,7 +17,8 @@ window.jdConsent = function (ID) {
   }
 
   // The cookie holds the choice. localStorage holds one the endpoint hasn't
-  // confirmed yet, including those made before the cookie existed.
+  // confirmed yet, so it is the newer of the two and wins. It is stored as
+  // "<choice>:<time chosen>", or a bare "<choice>" from before the cookie existed.
   function cookieChoice() {
     const match = attempt(() =>
       document.cookie.match(new RegExp("(?:^|; )" + KEY + "=(granted|denied)(?:;|$)")),
@@ -23,11 +26,20 @@ window.jdConsent = function (ID) {
     return match && match[1];
   }
   function pendingChoice() {
-    const value = attempt(() => localStorage.getItem(KEY));
-    return value === "granted" || value === "denied" ? value : null;
+    const entry = attempt(() => localStorage.getItem(KEY)) || "";
+    const [, choice, chosenAt] = entry.match(/^(granted|denied)(?::(\d+))?$/) || [];
+    if (!choice) return null;
+    if (!chosenAt) setPending(choice);
+    else if (Date.now() - chosenAt >= MAX_AGE_MS) {
+      clearPending();
+      return null;
+    }
+    return choice;
   }
+  const setPending = (choice) =>
+    attempt(() => localStorage.setItem(KEY, choice + ":" + Date.now()));
   const clearPending = () => attempt(() => localStorage.removeItem(KEY));
-  const storedChoice = () => cookieChoice() || pendingChoice();
+  const storedChoice = () => pendingChoice() || cookieChoice();
 
   function expireCookie(name, domain) {
     attempt(() => {
@@ -39,6 +51,8 @@ window.jdConsent = function (ID) {
   function save(choice) {
     // An earlier choice's response must not land after this one's.
     if (request) request.abort();
+    // Nor may the old cookie outlive a change of mind if this request fails.
+    expireCookie(KEY);
     request = new AbortController();
     fetch("/consent?v=" + choice, {
       headers: { "X-Consent": "1" },
@@ -47,7 +61,7 @@ window.jdConsent = function (ID) {
       signal: request.signal,
     })
       .then(() => {
-        if (cookieChoice() === choice) clearPending();
+        if (cookieChoice() === choice && pendingChoice() === choice) clearPending();
       })
       .catch(() => undefined);
   }
@@ -86,30 +100,37 @@ window.jdConsent = function (ID) {
     }
   }
 
+  function apply(choice) {
+    if (choice === "granted") startAnalytics();
+    else stopAnalytics();
+  }
+
   const banner = () => document.getElementById("jd-consent");
 
   function choose(choice) {
-    // Drop the old cookie first, so it can't outlive a change of mind if the
-    // request fails.
-    expireCookie(KEY);
-    attempt(() => localStorage.setItem(KEY, choice));
-    if (choice === "granted") startAnalytics();
-    else stopAnalytics();
+    setPending(choice);
+    apply(choice);
     save(choice);
     banner().hidden = true;
   }
 
   const saved = cookieChoice();
   const pending = pendingChoice();
-  if ((saved || pending) === "granted") startAnalytics();
-  if (saved) clearPending();
-  else if (pending) save(pending);
+  if (pending) {
+    // For a rejection this deletes the tag's cookies, which rejecting used not to.
+    apply(pending);
+    if (pending === saved) clearPending();
+    else save(pending);
+  } else if (saved === "granted") {
+    // Nothing to do for "denied": _ga is shared with the other sites, where the
+    // choice may differ, so it mustn't be deleted on every load.
+    startAnalytics();
+  }
 
   document.addEventListener("DOMContentLoaded", () => {
     if (!storedChoice()) banner().hidden = false;
   });
   // Back/forward can revive a page from before a rejection, tag still running.
-  // Only then: _ga is shared with the other sites, where the choice may differ.
   window.addEventListener("pageshow", (e) => {
     if (e.persisted && loaded && storedChoice() !== "granted") stopAnalytics();
   });

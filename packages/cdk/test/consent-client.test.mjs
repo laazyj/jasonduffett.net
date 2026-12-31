@@ -93,6 +93,9 @@ function createBrowser(host) {
         setItem: (k, v) => storage.set(k, v),
         removeItem: (k) => storage.delete(k),
       },
+      Date: class extends Date {
+        static now = () => browser.now;
+      },
       AbortController: globalThis.AbortController,
       fetch: async (path, { headers, signal }) => {
         browser.requests++;
@@ -270,6 +273,47 @@ describe.each(Object.keys(HANDLERS))("consent script on %s", (host) => {
       expect(page.banner.hidden).toBe(true);
       expect(page.scripts).toHaveLength(value === "granted" ? 1 : 0);
       expect(browser.choice()).toBe(value);
+      expect(browser.storage.size).toBe(0);
+    },
+  );
+
+  it("deletes analytics cookies an earlier rejection left, when carrying it over", async () => {
+    browser.storage.set(CONSENT.cookie, "denied");
+    browser.addGaCookies();
+    await browser.open();
+    expect(browser.cookieNames()).toEqual([CONSENT.cookie]);
+
+    // Once only: _ga is shared with sites where the reader may have accepted.
+    browser.addGaCookies();
+    await browser.open();
+    expect(browser.cookieNames()).toEqual(expect.arrayContaining(GA_COOKIES));
+  });
+
+  it("trusts an unconfirmed rejection over an older accept cookie", async () => {
+    (await browser.open()).click("granted");
+    await settle();
+    browser.storage.set(CONSENT.cookie, "denied:0");
+    browser.online = false;
+    const page = await browser.open();
+    expect(page.scripts).toEqual([]);
+    expect(page.banner.hidden).toBe(true);
+    expect(browser.choice()).toBeUndefined();
+  });
+
+  it.each(["chosen", "carried over"])(
+    "forgets a choice %s but never confirmed, after 180 days",
+    async (how) => {
+      browser.online = false;
+      if (how === "chosen") (await browser.open()).click("granted");
+      else browser.storage.set(CONSENT.cookie, "granted");
+      await browser.open();
+
+      browser.now = 179 * DAY;
+      expect((await browser.open()).banner.hidden).toBe(true);
+      browser.now = 180 * DAY;
+      const page = await browser.open();
+      expect(page.banner.hidden).toBe(false);
+      expect(page.scripts).toEqual([]);
       expect(browser.storage.size).toBe(0);
     },
   );
