@@ -37,6 +37,7 @@ Security issues: see [`SECURITY.md`](SECURITY.md).
   script and the Google Analytics loader it gates. The choice is kept in a cookie
   set by the `/consent` endpoint in
   [`packages/cdk/src/consent-endpoint.ts`](packages/cdk/src/consent-endpoint.ts).
+  Locally there's no `/consent`, so the choice stays in `localStorage`.
 
 ## Site — develop locally
 

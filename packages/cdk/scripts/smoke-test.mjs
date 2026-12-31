@@ -210,7 +210,13 @@ async function expectConsentEndpoint(baseUrl) {
   const res = await request(url, { headers: { [CONSENT.header]: "1" } });
   expect(res.status === 204, `expected 204, got ${res.status}`);
   expectCacheControl(res, CONSENT.cacheControl, CONSENT.path);
-  expectHeader(res, "Set-Cookie", `${CONSENT.cookie}=denied; ${CONSENT.attributes}`, CONSENT.path);
+  // As a set, since CloudFront may rewrite the spacing, order or case.
+  const parts = (cookie) => cookie.toLowerCase().split(/;\s*/).sort().join("; ");
+  const cookie = res.headers.get("Set-Cookie") ?? "";
+  expect(
+    parts(cookie) === parts(`${CONSENT.cookie}=denied; ${CONSENT.attributes}`),
+    `unexpected Set-Cookie "${cookie}"`,
+  );
   const forged = await request(url);
   expect(forged.status === 400, `without ${CONSENT.header}: expected 400, got ${forged.status}`);
   expect(!forged.headers.has("Set-Cookie"), `without ${CONSENT.header}: still set a cookie`);

@@ -78,7 +78,6 @@ export default defineConfig(
         matchMedia: "readonly",
         localStorage: "readonly",
         fetch: "readonly",
-        AbortController: "readonly",
       },
     },
   },

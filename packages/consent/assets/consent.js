@@ -5,7 +5,7 @@ window.jdConsent = function (ID) {
   // The cookie's Max-Age, in packages/cdk/src/consent-endpoint.ts.
   const MAX_AGE_MS = 15552000 * 1000;
   let loaded = false;
-  let request;
+  let queue = Promise.resolve();
 
   // Storage access throws when the browser blocks it.
   function attempt(fn) {
@@ -25,9 +25,10 @@ window.jdConsent = function (ID) {
     );
     return match && match[1];
   }
+  const pendingEntry = () => attempt(() => localStorage.getItem(KEY));
   function pendingChoice() {
-    const entry = attempt(() => localStorage.getItem(KEY)) || "";
-    const [, choice, chosenAt] = entry.match(/^(granted|denied)(?::(\d+))?$/) || [];
+    const [, choice, chosenAt] =
+      (pendingEntry() || "").match(/^(granted|denied)(?::(\d+))?$/) || [];
     if (!choice) return null;
     if (!chosenAt) setPending(choice);
     else if (Date.now() - chosenAt >= MAX_AGE_MS) {
@@ -49,19 +50,22 @@ window.jdConsent = function (ID) {
 
   // On failure the choice stays in localStorage and the next page load retries.
   function save(choice) {
-    // An earlier choice's response must not land after this one's.
-    if (request) request.abort();
-    // Nor may the old cookie outlive a change of mind if this request fails.
-    expireCookie(KEY);
-    request = new AbortController();
-    fetch("/consent?v=" + choice, {
-      headers: { "X-Consent": "1" },
-      cache: "no-store",
-      keepalive: true,
-      signal: request.signal,
-    })
+    const entry = pendingEntry();
+    // One request at a time, so an earlier choice's response can't land after this
+    // one's. Aborting it isn't enough: a keepalive request still sets its cookie.
+    queue = queue
       .then(() => {
-        if (cookieChoice() === choice && pendingChoice() === choice) clearPending();
+        // Nor may the old cookie outlive a change of mind if this request fails.
+        expireCookie(KEY);
+        return fetch("/consent?v=" + choice, {
+          headers: { "X-Consent": "1" },
+          cache: "no-store",
+          keepalive: true,
+        });
+      })
+      .then(() => {
+        // Unless a newer choice has replaced it, here or in another tab.
+        if (cookieChoice() === choice && pendingEntry() === entry) clearPending();
       })
       .catch(() => undefined);
   }

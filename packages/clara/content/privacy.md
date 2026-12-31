@@ -8,8 +8,8 @@ permalink: /privacy/
 
 # privacy
 
-This is a small personal page. Nothing is sold, there are no ads. The only data
-collection here is light-touch Google Analytics, and only if you say yes.
+This is a small personal page. Nothing is sold, there are no ads. The only
+tracking here is light-touch Google Analytics, and only if you say yes.
 
 ## what is collected
 
@@ -31,9 +31,16 @@ nothing is sent to Google.
 
 - `jd-consent-v1` remembers your choice, accept or reject, for six months from when you
   make it, so you aren't asked on every visit. After that the banner asks again. If it
-  can't be saved, your browser's local storage holds the choice until it can.
+  can't be saved, your browser's local storage holds the choice instead, until it can or
+  the six months are up.
 - `_ga` and `_ga_…` are Google Analytics' own, set only if you accept. They last up to
   two years.
+
+## access logs
+
+The site is served through Amazon CloudFront and S3, which keep standard access logs of
+every request, including IP addresses, whatever you chose above. They're for security and
+reliability, and are deleted after two years.
 
 ## who processes it
 

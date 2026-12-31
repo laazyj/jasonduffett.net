@@ -37,7 +37,8 @@ const call = (host, v, headers = { [CONSENT.header]: { value: "1" } }) =>
 function createBrowser(host) {
   const cookies = new Map();
   const storage = new Map();
-  const browser = { now: 0, online: true, requests: 0, cookies, storage };
+  // `held` delays the next response until it resolves.
+  const browser = { now: 0, online: true, held: null, requests: 0, cookies, storage };
 
   const setCookie = (text, viaScript) => {
     const [pair, ...attributes] = text.split("; ");
@@ -96,11 +97,11 @@ function createBrowser(host) {
       Date: class extends Date {
         static now = () => browser.now;
       },
-      AbortController: globalThis.AbortController,
-      fetch: async (path, { headers, signal }) => {
+      fetch: async (path, { headers }) => {
         browser.requests++;
-        await Promise.resolve();
-        signal.throwIfAborted();
+        const { held } = browser;
+        browser.held = null;
+        await held;
         if (!browser.online) throw new TypeError("Failed to fetch");
         const url = new URL(path, `https://${host}`);
         expect(url.pathname).toBe(CONSENT.path);
@@ -246,10 +247,15 @@ describe.each(Object.keys(HANDLERS))("consent script on %s", (host) => {
     expect(browser.choice()).toBe("granted");
   });
 
-  it("keeps the last of two quick choices", async () => {
+  it("keeps the last of two quick choices, however slow the first response", async () => {
     const page = await browser.open();
+    const slow = Promise.withResolvers();
+    browser.held = slow.promise;
     page.click("granted");
+    await settle();
     page.click("denied");
+    await settle();
+    slow.resolve();
     await settle();
     expect(browser.choice()).toBe("denied");
     expect(browser.storage.size).toBe(0);
