@@ -41,13 +41,13 @@ nothing is sent to Google.
 
 The site is served through Amazon CloudFront and S3, which keep standard access logs of
 every request, including IP addresses, whatever you chose above. They're for security and
-reliability, and are deleted after two years.
+reliability, and are deleted after 90 days.
 
 ## Who processes it
 
 [Google LLC](https://policies.google.com/privacy) processes the data on our behalf as
 the GA4 provider. IP anonymisation is enabled and ad-related signals are disabled.
-Data is retained for 14 months (GA4 default) and then deleted automatically. This site
+Records of individual visits are deleted automatically after 14 months at most. This site
 uses its own analytics property, separate from
 [jasonduffett.net](https://jasonduffett.net).
 
