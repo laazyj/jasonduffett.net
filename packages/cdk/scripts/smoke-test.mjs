@@ -342,7 +342,10 @@ await step("web font served as font/woff2", async () => {
 });
 
 // -------- 11. Consent endpoint (the viewer-request function) --------
-await step("consent endpoint sets its cookie", () => expectConsentEndpoint(BASE_URL));
+// Retried, as an updated function may still be rolling out to the edge.
+await step("consent endpoint sets its cookie", () =>
+  withRetry("consent endpoint", () => expectConsentEndpoint(BASE_URL)),
+);
 
 // -------- 7/8/11. Subsites (clara., naomi.) --------
 // One subsite's probes are independent of another's — different origins,
@@ -386,7 +389,11 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
     log,
   );
 
-  await step(`${key} consent endpoint sets its cookie`, () => expectConsentEndpoint(baseUrl), log);
+  await step(
+    `${key} consent endpoint sets its cookie`,
+    () => withRetry(`${key} consent endpoint`, () => expectConsentEndpoint(baseUrl)),
+    log,
+  );
 
   return log;
 };
