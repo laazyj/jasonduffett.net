@@ -553,15 +553,7 @@
         "LifecycleConfiguration": {
           "Rules": [
             {
-              "AbortIncompleteMultipartUpload": {
-                "DaysAfterInitiation": 7,
-              },
-              "Id": "AbortIncompleteMultipartUploadAfter7Days",
-              "Status": "Enabled",
-            },
-            {
-              "ExpirationInDays": 731,
-              "Id": "ExpireAccessLogsAfter2Years",
+              "ExpirationInDays": 90,
               "Status": "Enabled",
             },
           ],
@@ -770,15 +762,7 @@
         "LifecycleConfiguration": {
           "Rules": [
             {
-              "AbortIncompleteMultipartUpload": {
-                "DaysAfterInitiation": 7,
-              },
-              "Id": "AbortIncompleteMultipartUploadAfter7Days",
-              "Status": "Enabled",
-            },
-            {
-              "ExpirationInDays": 731,
-              "Id": "ExpireAccessLogsAfter2Years",
+              "ExpirationInDays": 90,
               "Status": "Enabled",
             },
           ],
