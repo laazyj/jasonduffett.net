@@ -997,7 +997,20 @@
     "jasonduffettnetcdnDefaultBehaviorViewerRequestFnAC61B3A7": {
       "Properties": {
         "AutoPublish": true,
-        "FunctionCode": "var REDIRECTS = {
+        "FunctionCode": "var CONSENT = {"path":"/consent","cookie":"jd-consent-v1","attributes":"Max-Age=15552000; Path=/; Secure; SameSite=Lax","header":"x-consent","cacheControl":"no-store"};
+
+function consentResponse(req) {
+  var choice = req.querystring.v && req.querystring.v.value;
+  var headers = { "cache-control": { value: CONSENT.cacheControl } };
+  if (!req.headers[CONSENT.header] || (choice !== "granted" && choice !== "denied")) {
+    return { statusCode: 400, statusDescription: "Bad Request", headers: headers };
+  }
+  var cookies = {};
+  cookies[CONSENT.cookie] = { value: choice, attributes: CONSENT.attributes };
+  return { statusCode: 204, statusDescription: "No Content", headers: headers, cookies: cookies };
+}
+
+var REDIRECTS = {
   "/post/106911092859/citrix-netscaler-vpx-safari-compatibility": "/tech/citrix-netscaler-vpx-safari-compatibility/",
   "/post/14916704458/sudo-for-powershell": "/tech/sudo-for-powershell/",
   "/post/161771378199/the-boys-are-back-in-town": "/music/the-boys-are-back-in-town/",
@@ -1049,6 +1062,8 @@ function handler(event) {
     };
   }
 
+  if (uri === CONSENT.path) return consentResponse(req);
+
   if (REDIRECTS[uri]) {
     return {
       statusCode: 301,
@@ -1071,7 +1086,7 @@ function handler(event) {
   return req;
 }",
         "FunctionConfig": {
-          "Comment": "www->apex 301 + old-URL redirect map",
+          "Comment": "www->apex 301 + consent endpoint + old-URL redirect map",
           "Runtime": "cloudfront-js-2.0",
         },
         "Name": "JasonDuffettNetSiteStack-redirect",

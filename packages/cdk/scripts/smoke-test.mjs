@@ -17,6 +17,8 @@
 //      file keeps a day, the same file with ?v= a year
 //  10. A web font the stylesheet loads is served as font/woff2 and, being
 //      linked with ?v=, cached a year
+//  11. The consent endpoint (apex and subsites) sets its cookie, and refuses a
+//      request without the custom header
 //
 // Env:
 //   BASE_URL          default https://jasonduffett.net
@@ -34,6 +36,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { CONSENT } from "../src/consent-endpoint.ts";
 import { CACHE_CONTROL, FONT_TYPE } from "../src/response-headers-function.ts";
 import {
   CANONICAL_HOST,
@@ -201,6 +204,24 @@ async function expectNotFoundPage(baseUrl, marker, label) {
   await expectVersionedStylesheet(body, url, label);
 }
 
+/** @param {string} baseUrl */
+async function expectConsentEndpoint(baseUrl) {
+  const url = `${baseUrl}${CONSENT.path}?v=denied`;
+  const res = await request(url, { headers: { [CONSENT.header]: "1" } });
+  expect(res.status === 204, `expected 204, got ${res.status}`);
+  expectCacheControl(res, CONSENT.cacheControl, CONSENT.path);
+  // As a set, since CloudFront may rewrite the spacing, order or case.
+  const parts = (cookie) => cookie.toLowerCase().split(/;\s*/).sort().join("; ");
+  const cookie = res.headers.get("Set-Cookie") ?? "";
+  expect(
+    parts(cookie) === parts(`${CONSENT.cookie}=denied; ${CONSENT.attributes}`),
+    `unexpected Set-Cookie "${cookie}"`,
+  );
+  const forged = await request(url);
+  expect(forged.status === 400, `without ${CONSENT.header}: expected 400, got ${forged.status}`);
+  expect(!forged.headers.has("Set-Cookie"), `without ${CONSENT.header}: still set a cookie`);
+}
+
 /** @template T @param {T[]} items @param {number} n */
 function sample(items, n) {
   if (n <= 0 || items.length <= n) return [...items];
@@ -326,7 +347,13 @@ await step("web font served as font/woff2", async () => {
   expectCacheControl(res, CACHE_CONTROL.immutable, font);
 });
 
-// -------- 7/8. Subsites (clara., naomi.) --------
+// -------- 11. Consent endpoint (the viewer-request function) --------
+// Retried, as an updated function may still be rolling out to the edge.
+await step("consent endpoint sets its cookie", () =>
+  withRetry("consent endpoint", () => expectConsentEndpoint(BASE_URL)),
+);
+
+// -------- 7/8/11. Subsites (clara., naomi.) --------
 // One subsite's probes are independent of another's — different origins,
 // different distributions — and each homepage probe can spend up to
 // SMOKE_RETRIES × SMOKE_RETRY_MS waiting out an invalidation. Run the subsites
@@ -365,6 +392,12 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
     async () => {
       await expectNotFoundPage(baseUrl, notFoundMarker, `${key} 404`);
     },
+    log,
+  );
+
+  await step(
+    `${key} consent endpoint sets its cookie`,
+    () => withRetry(`${key} consent endpoint`, () => expectConsentEndpoint(baseUrl)),
     log,
   );
 

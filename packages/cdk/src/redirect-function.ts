@@ -1,8 +1,11 @@
+import { CONSENT_FUNCTION_CODE } from "./consent-endpoint.js";
+
 /**
  * Builds the source for a CloudFront Function (viewer-request stage) that
- * canonicalises `www.{domain}` → apex and serves the compiled-in old-URL 301
- * map. The map is injected at synth time because CloudFront Functions cannot
- * make network calls.
+ * canonicalises `www.{domain}` → apex, answers the consent endpoint
+ * (`./consent-endpoint.ts`) and serves the compiled-in old-URL 301 map. The map
+ * is injected at synth time because CloudFront Functions cannot make network
+ * calls.
  *
  * **Deploy boundary:** only the string between the backticks below ships to
  * CloudFront. Everything else in this file (and any module it imports) runs
@@ -18,6 +21,8 @@ export function buildRedirectFunctionCode(
   const apexOrigin = JSON.stringify(`https://${domain}`);
 
   return `
+${CONSENT_FUNCTION_CODE}
+
 var REDIRECTS = ${redirectMapSource};
 
 function handler(event) {
@@ -34,6 +39,8 @@ function handler(event) {
       }
     };
   }
+
+  if (uri === CONSENT.path) return consentResponse(req);
 
   if (REDIRECTS[uri]) {
     return {
