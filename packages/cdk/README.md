@@ -26,9 +26,10 @@ The composition lives in [`src/system.ts`](./src/system.ts) under the single
 - **`.withStacks(...)` + `.afterBuild(...)`** — `withStacks()` decides which
   Stack each builder is added to (used here to keep the cross-region graph
   acyclic). `afterBuild()` runs after every builder has produced its result;
-  it's where you register stack outputs or override CFN logical IDs.
-  Cross-cutting wiring, such as alarm routing, is an app-wide policy installed
-  once in [`src/app.ts`](./src/app.ts).
+  it's where you register stack outputs. A CFN logical ID is pinned on its
+  component with `overrideLogicalIds()`, and cross-cutting wiring, such as
+  alarm routing, is an app-wide policy installed once in
+  [`src/app.ts`](./src/app.ts).
 
 ## File map
 

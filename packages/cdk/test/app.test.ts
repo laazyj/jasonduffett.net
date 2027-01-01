@@ -378,6 +378,62 @@ describe("app synthesis", () => {
     });
   });
 
+  // Zones, buckets, topics and distributions hold data, or are depended on
+  // from outside their stack (delegations, hand-confirmed email subscriptions,
+  // the us-east-1 alarms). A snapshot shows them change but doesn't stop it.
+  describe("construct-path safety", () => {
+    it("retains every hosted zone", () => {
+      const withZones = STACK_NAMES.map((name) => stackTemplate(app, name)).filter(
+        (template) => Object.keys(template.findResources("AWS::Route53::HostedZone")).length > 0,
+      );
+      expect(withZones.length).toBeGreaterThan(0);
+      for (const template of withZones) {
+        template.allResources("AWS::Route53::HostedZone", {
+          DeletionPolicy: "Retain",
+          UpdateReplacePolicy: "Retain",
+        });
+      }
+    });
+
+    it("keeps the deployed logical ids of zones, buckets, topics and distributions", () => {
+      const types = [
+        "AWS::Route53::HostedZone",
+        "AWS::S3::Bucket",
+        "AWS::SNS::Topic",
+        "AWS::CloudFront::Distribution",
+      ];
+      const ids = STACK_NAMES.flatMap((name) => {
+        const template = stackTemplate(app, name);
+        return types.flatMap((type) =>
+          Object.keys(template.findResources(type)).map((id) => `${name}/${id}`),
+        );
+      }).sort();
+      expect(ids).toEqual([
+        "JasonDuffettNetClaraSiteStack/jasonduffettnetclarabucket844D8656",
+        "JasonDuffettNetClaraSiteStack/jasonduffettnetclarabucketAccessLogsDB93A810",
+        "JasonDuffettNetClaraSiteStack/jasonduffettnetclaracdn3132E454",
+        "JasonDuffettNetClaraSiteStack/jasonduffettnetclaracdnAccessLogs4EAC48DE",
+        "JasonDuffettNetClaraSiteStack/jasonduffettnetclarasiteAlerts1D916E4A",
+        "JasonDuffettNetClaraUsEast1AlertsStack/jasonduffettnetclarausEast1Alerts3C7D3D56",
+        "JasonDuffettNetDnsStack/HostedZone",
+        "JasonDuffettNetDnsStack/jasonduffettnetclarazoneE81AE0A0",
+        "JasonDuffettNetDnsStack/jasonduffettnetnaomizoneC7AC0F3B",
+        "JasonDuffettNetNaomiSiteStack/jasonduffettnetnaomibucket13D200E7",
+        "JasonDuffettNetNaomiSiteStack/jasonduffettnetnaomibucketAccessLogs11350281",
+        "JasonDuffettNetNaomiSiteStack/jasonduffettnetnaomicdnAccessLogsFE4573EC",
+        "JasonDuffettNetNaomiSiteStack/jasonduffettnetnaomicdnF3BA5FD7",
+        "JasonDuffettNetNaomiSiteStack/jasonduffettnetnaomisiteAlerts1E1007A8",
+        "JasonDuffettNetNaomiUsEast1AlertsStack/jasonduffettnetnaomiusEast1AlertsD92E9EBA",
+        "JasonDuffettNetSiteStack/jasonduffettnetbucketAccessLogsB5DC331A",
+        "JasonDuffettNetSiteStack/jasonduffettnetbucketBA88DBB7",
+        "JasonDuffettNetSiteStack/jasonduffettnetcdn02768B87",
+        "JasonDuffettNetSiteStack/jasonduffettnetcdnAccessLogsFE92CA24",
+        "JasonDuffettNetSiteStack/jasonduffettnetsiteAlerts842D6C29",
+        "JasonDuffettNetUsEast1AlertsStack/jasonduffettnetusEast1AlertsED7A8D43",
+      ]);
+    });
+  });
+
   describe("subsite delegation", () => {
     it("gives every subsite a delegated child zone under the parent", () => {
       const dns = stackTemplate(app, "JasonDuffettNetDnsStack");
