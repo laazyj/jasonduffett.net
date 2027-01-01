@@ -39,7 +39,7 @@ import { outputs } from "@composurecdk/cloudformation";
 import { CONSENT_FUNCTION_CODE } from "./consent-endpoint.js";
 import { responseHeadersFunction } from "./response-headers-function.js";
 import { createResponseHeadersPolicy } from "./response-headers-policy.js";
-import { HEALTH_CHECK_REGIONS } from "./system.js";
+import { ACCESS_LOGS, HEALTH_CHECK_REGIONS } from "./system.js";
 
 /**
  * Viewer-request CloudFront Function shared by every subsite. Unlike the apex
@@ -174,15 +174,16 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
         .addSubscription("email", new EmailSubscription(alertEmail))
         .recommendedAlarms(false),
 
-      bucket: createBucketBuilder().lifecycleRules([
-        { noncurrentVersionExpiration: Duration.days(30) },
-      ]),
+      bucket: createBucketBuilder()
+        .serverAccessLogs(ACCESS_LOGS)
+        .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
       cdn: createDistributionBuilder()
         .comment(subdomain)
         .domainNames([subdomain])
         .certificate(certificate)
         .defaultRootObject("index.html")
         .priceClass(PriceClass.PRICE_CLASS_100)
+        .accessLogs(ACCESS_LOGS)
         .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
         .defaultBehavior({
           viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,

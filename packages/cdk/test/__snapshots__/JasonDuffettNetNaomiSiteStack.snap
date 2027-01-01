@@ -567,8 +567,7 @@
               "Status": "Enabled",
             },
             {
-              "ExpirationInDays": 731,
-              "Id": "ExpireAccessLogsAfter2Years",
+              "ExpirationInDays": 90,
               "Status": "Enabled",
             },
           ],
@@ -788,8 +787,7 @@
               "Status": "Enabled",
             },
             {
-              "ExpirationInDays": 731,
-              "Id": "ExpireAccessLogsAfter2Years",
+              "ExpirationInDays": 90,
               "Status": "Enabled",
             },
           ],

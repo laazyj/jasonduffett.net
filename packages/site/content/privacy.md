@@ -52,7 +52,7 @@ of it; if something gets ignored I won't waste my time. That's the whole motivat
 
 [Google LLC](https://policies.google.com/privacy) processes the data on my behalf as
 the GA4 provider. I have IP anonymisation enabled and ad-related signals disabled.
-Data is retained for 14 months (GA4 default) and then deleted automatically.
+Records of individual visits are deleted automatically after 14 months at most.
 
 ## changing your mind
 
