@@ -1,11 +1,15 @@
 import { App, Duration, Stack } from "aws-cdk-lib";
+import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
+import { type ITopic } from "aws-cdk-lib/aws-sns";
+import { type IConstruct } from "constructs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { templateTextPolicy } from "@composurecdk/cloudformation";
-import { BUILD_SCOPE, at, compose, ref } from "@composurecdk/core";
+import { alarmActionsPolicy } from "@composurecdk/cloudwatch";
+import { BUILD_SCOPE, at, combine, compose, ref } from "@composurecdk/core";
 import { createNsRecordBuilder, type HostedZoneBuilderResult } from "@composurecdk/route53";
-import { topicPolicyConflictPolicy } from "@composurecdk/sns";
+import { topicPolicyConflictPolicy, type TopicBuilderResult } from "@composurecdk/sns";
 
 import { addCiOidc } from "./stacks/ci-oidc-stack.js";
 import { createSubsite, type SubsiteStacks } from "./subsite.js";
@@ -54,6 +58,23 @@ export interface BuildAppOptions {
 }
 
 /**
+ * Alarm actions that notify the one topic in each alarm's own region, since an
+ * alarm can only notify a topic in its region. An alarm in a region with no
+ * topic fails synth rather than notify no one.
+ */
+export const sameRegionTopicActions = (topics: readonly ITopic[]) => {
+  const actions = new Map(topics.map((topic) => [Stack.of(topic).region, new SnsAction(topic)]));
+  return ({ cfn }: { cfn: IConstruct }) => {
+    const region = Stack.of(cfn).region;
+    const action = actions.get(region);
+    if (!action) {
+      throw new Error(`No alert topic for alarms in ${region}: ${cfn.node.path}`);
+    }
+    return [action];
+  };
+};
+
+/**
  * Constructs the App + stacks but does not call `synth()`. Tests import this
  * to snapshot the same wiring CDK actually deploys.
  */
@@ -87,6 +108,23 @@ export function buildApp({
   // outright, so two policy resources on one topic silently race. Fail synth on
   // that, rather than find out when an alert never arrives.
   topicPolicyConflictPolicy(app);
+
+  // Every alarm notifies its own system's alert topic in its own region (an
+  // alarm can only notify a topic in its region). The apex and each subsite
+  // build their own `usEast1Alerts` and `siteAlerts`, and the refs resolve
+  // against the system an alarm is built in, so each reaches its own topics.
+  // Installed on the App, so an alarm in a stack added later is routed too.
+  alarmActionsPolicy(app, {
+    defaults: {
+      alarmActions: combine(
+        {
+          edge: ref<TopicBuilderResult>("usEast1Alerts"),
+          site: ref<TopicBuilderResult>("siteAlerts"),
+        },
+        ({ edge, site }) => sameRegionTopicActions([edge.topic, site.topic]),
+      ),
+    },
+  });
 
   // -- Setup stacks across home region and us-east-1 where required by AWS -- //
 

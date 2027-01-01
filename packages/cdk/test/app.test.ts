@@ -1,12 +1,15 @@
 import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
+import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
+import { Topic } from "aws-cdk-lib/aws-sns";
+import { Construct } from "constructs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { constraints } from "@composurecdk/cloudformation";
 
-import { buildApp, type SubsiteKey } from "../src/app.js";
+import { buildApp, sameRegionTopicActions, type SubsiteKey } from "../src/app.js";
 import { addCiOidc } from "../src/stacks/ci-oidc-stack.js";
 import { CACHE_CONTROL } from "../src/response-headers-function.js";
 import { HEALTH_CHECK_REGIONS } from "../src/shared.js";
@@ -313,6 +316,68 @@ describe("app synthesis", () => {
     expect(days).toEqual([90, 90]); // S3 and CloudFront logs
   });
 
+  describe("alarm routing", () => {
+    type StackName = (typeof STACK_NAMES)[number];
+
+    // The system a stack belongs to: "" for the apex, else the subsite's name.
+    // Stacks are `JasonDuffettNet<Name?><Kind>Stack`; anything else fails.
+    const systemOf = (name: StackName) => {
+      const [, system] =
+        /^JasonDuffettNet(\w*?)(Dns|Cert|Site|CdnAlarms|UsEast1Alerts|CiOidc)Stack$/.exec(name) ??
+        [];
+      expect(["", ...SUBSITES.map((s) => s.name)], name).toContain(system);
+      return system;
+    };
+    const regionOf = (name: StackName) => Stack.of(app.node.findChild(name)).region;
+
+    // Follows an alarm action to the topic it names: a `Ref` in the alarm's own
+    // stack, or an `Fn::ImportValue` of another stack's export of one.
+    const topicNamedBy = (
+      name: StackName,
+      action: { Ref?: string; "Fn::ImportValue"?: string },
+    ) => {
+      if (action.Ref) return `${name}/${action.Ref}`;
+      for (const exporter of STACK_NAMES) {
+        const outputs = stackTemplate(app, exporter).findOutputs("*", {
+          Export: { Name: action["Fn::ImportValue"] },
+        });
+        const [output] = Object.values(outputs) as ({ Value: { Ref: string } } | undefined)[];
+        if (output) return `${exporter}/${output.Value.Ref}`;
+      }
+      return JSON.stringify(action);
+    };
+
+    // An alarm can only notify a topic in its own region, and each system has
+    // its own topic in each region it alarms in.
+    it("sends every alarm to its own system's alert topic in its region", () => {
+      const topics = STACK_NAMES.flatMap((name) =>
+        Object.keys(stackTemplate(app, name).findResources("AWS::SNS::Topic")).map((id) => ({
+          topic: `${name}/${id}`,
+          region: regionOf(name),
+          system: systemOf(name),
+        })),
+      );
+      const actual: Record<string, string[]> = {};
+      const expected: Record<string, string[]> = {};
+      for (const name of STACK_NAMES) {
+        const alarms = stackTemplate(app, name).findResources("AWS::CloudWatch::Alarm") as Record<
+          string,
+          { Properties: { AlarmActions?: Parameters<typeof topicNamedBy>[1][] } }
+        >;
+        for (const [id, alarm] of Object.entries(alarms)) {
+          const actions = alarm.Properties.AlarmActions ?? [];
+          actual[`${name}/${id}`] = actions.map((action) => topicNamedBy(name, action));
+          expected[`${name}/${id}`] = topics
+            .filter((t) => t.region === regionOf(name) && t.system === systemOf(name))
+            .map((t) => t.topic);
+        }
+      }
+
+      expect(Object.keys(actual).length).toBeGreaterThan(0);
+      expect(actual).toEqual(expected);
+    });
+  });
+
   describe("subsite delegation", () => {
     it("gives every subsite a delegated child zone under the parent", () => {
       const dns = stackTemplate(app, "JasonDuffettNetDnsStack");
@@ -403,8 +468,6 @@ describe("app synthesis", () => {
         Match.objectLike({
           MetricName: "HealthCheckStatus",
           Namespace: "AWS/Route53",
-          // Wired to the subsite's own alert topic, not left actionless.
-          AlarmActions: Match.anyValue(),
         }),
       );
     });
@@ -489,5 +552,24 @@ describe("app synthesis", () => {
         Namespace: "AWS/CloudFront",
       });
     });
+  });
+});
+
+describe("sameRegionTopicActions", () => {
+  const app = new App();
+  const inRegion = (region: string) => new Stack(app, region, { env: { region } });
+  const edge = new Topic(inRegion("us-east-1"), "Alerts");
+  const site = new Topic(inRegion("eu-west-2"), "Alerts");
+  const actionsFor = sameRegionTopicActions([edge, site]);
+  const alarmIn = (stack: Stack) => ({ cfn: new Construct(stack, "Alarm") });
+
+  it("notifies the topic in the alarm's region", () => {
+    expect(actionsFor(alarmIn(Stack.of(site)))).toEqual([new SnsAction(site)]);
+  });
+
+  it("fails for an alarm in a region with no topic", () => {
+    expect(() => actionsFor(alarmIn(inRegion("eu-west-1")))).toThrow(
+      "No alert topic for alarms in eu-west-1: eu-west-1/Alarm",
+    );
   });
 });
