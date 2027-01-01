@@ -400,46 +400,6 @@
       "Type": "Custom::CrossRegionExportWriter",
       "UpdateReplacePolicy": "Delete",
     },
-    "ResponseHeaders84BC52D6": {
-      "Properties": {
-        "ResponseHeadersPolicyConfig": {
-          "Comment": "Security headers + Cache-Control for error pages",
-          "CustomHeadersConfig": {
-            "Items": [
-              {
-                "Header": "Cache-Control",
-                "Override": false,
-                "Value": "public, max-age=0, must-revalidate",
-              },
-            ],
-          },
-          "Name": "JasonDuffettNetClaraSiteStackResponseHeadersE6C88865",
-          "SecurityHeadersConfig": {
-            "ContentTypeOptions": {
-              "Override": false,
-            },
-            "FrameOptions": {
-              "FrameOption": "SAMEORIGIN",
-              "Override": false,
-            },
-            "ReferrerPolicy": {
-              "Override": false,
-              "ReferrerPolicy": "strict-origin-when-cross-origin",
-            },
-            "StrictTransportSecurity": {
-              "AccessControlMaxAgeSec": 31536000,
-              "Override": false,
-            },
-            "XSSProtection": {
-              "ModeBlock": true,
-              "Override": false,
-              "Protection": true,
-            },
-          },
-        },
-      },
-      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
-    },
     "jasonduffettnetclaraaliasRecordsaApexE8E09C97": {
       "Properties": {
         "AliasTarget": {
@@ -817,7 +777,7 @@
               },
             ],
             "ResponseHeadersPolicyId": {
-              "Ref": "ResponseHeaders84BC52D6",
+              "Ref": "jasonduffettnetclaracdnResponseHeadersF6ABDAF5",
             },
             "TargetOriginId": "JasonDuffettNetClaraSiteStackjasonduffettnetclaracdnOrigin1E171CDE6",
             "ViewerProtocolPolicy": "redirect-to-https",
@@ -1045,6 +1005,46 @@ function handler(event) {
         },
       },
       "Type": "AWS::CloudFront::OriginAccessControl",
+    },
+    "jasonduffettnetclaracdnResponseHeadersF6ABDAF5": {
+      "Properties": {
+        "ResponseHeadersPolicyConfig": {
+          "Comment": "Security headers + Cache-Control for error pages",
+          "CustomHeadersConfig": {
+            "Items": [
+              {
+                "Header": "Cache-Control",
+                "Override": false,
+                "Value": "public, max-age=0, must-revalidate",
+              },
+            ],
+          },
+          "Name": "JasonDuffettNetClaraSiteStackjasonduffettnetclaracdnResponseHeadersA1B28A4A",
+          "SecurityHeadersConfig": {
+            "ContentTypeOptions": {
+              "Override": true,
+            },
+            "FrameOptions": {
+              "FrameOption": "SAMEORIGIN",
+              "Override": false,
+            },
+            "ReferrerPolicy": {
+              "Override": false,
+              "ReferrerPolicy": "strict-origin-when-cross-origin",
+            },
+            "StrictTransportSecurity": {
+              "AccessControlMaxAgeSec": 31536000,
+              "Override": false,
+            },
+            "XSSProtection": {
+              "ModeBlock": true,
+              "Override": false,
+              "Protection": true,
+            },
+          },
+        },
+      },
+      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
     },
     "jasonduffettnetclaradeployAwsCliLayerBD6C4A75": {
       "Properties": {

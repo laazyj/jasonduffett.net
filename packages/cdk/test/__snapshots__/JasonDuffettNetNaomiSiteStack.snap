@@ -400,46 +400,6 @@
       "Type": "Custom::CrossRegionExportWriter",
       "UpdateReplacePolicy": "Delete",
     },
-    "ResponseHeaders84BC52D6": {
-      "Properties": {
-        "ResponseHeadersPolicyConfig": {
-          "Comment": "Security headers + Cache-Control for error pages",
-          "CustomHeadersConfig": {
-            "Items": [
-              {
-                "Header": "Cache-Control",
-                "Override": false,
-                "Value": "public, max-age=0, must-revalidate",
-              },
-            ],
-          },
-          "Name": "JasonDuffettNetNaomiSiteStackResponseHeaders6BB2392D",
-          "SecurityHeadersConfig": {
-            "ContentTypeOptions": {
-              "Override": false,
-            },
-            "FrameOptions": {
-              "FrameOption": "SAMEORIGIN",
-              "Override": false,
-            },
-            "ReferrerPolicy": {
-              "Override": false,
-              "ReferrerPolicy": "strict-origin-when-cross-origin",
-            },
-            "StrictTransportSecurity": {
-              "AccessControlMaxAgeSec": 31536000,
-              "Override": false,
-            },
-            "XSSProtection": {
-              "ModeBlock": true,
-              "Override": false,
-              "Protection": true,
-            },
-          },
-        },
-      },
-      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
-    },
     "jasonduffettnetnaomialiasRecordsaApex5CEC321B": {
       "Properties": {
         "AliasTarget": {
@@ -978,7 +938,7 @@ function handler(event) {
               },
             ],
             "ResponseHeadersPolicyId": {
-              "Ref": "ResponseHeaders84BC52D6",
+              "Ref": "jasonduffettnetnaomicdnResponseHeaders0CC78B4F",
             },
             "TargetOriginId": "JasonDuffettNetNaomiSiteStackjasonduffettnetnaomicdnOrigin174989214",
             "ViewerProtocolPolicy": "redirect-to-https",
@@ -1045,6 +1005,46 @@ function handler(event) {
         },
       },
       "Type": "AWS::CloudFront::OriginAccessControl",
+    },
+    "jasonduffettnetnaomicdnResponseHeaders0CC78B4F": {
+      "Properties": {
+        "ResponseHeadersPolicyConfig": {
+          "Comment": "Security headers + Cache-Control for error pages",
+          "CustomHeadersConfig": {
+            "Items": [
+              {
+                "Header": "Cache-Control",
+                "Override": false,
+                "Value": "public, max-age=0, must-revalidate",
+              },
+            ],
+          },
+          "Name": "JasonDuffettNetNaomiSiteStackjasonduffettnetnaomicdnResponseHeaders40ECA1DF",
+          "SecurityHeadersConfig": {
+            "ContentTypeOptions": {
+              "Override": true,
+            },
+            "FrameOptions": {
+              "FrameOption": "SAMEORIGIN",
+              "Override": false,
+            },
+            "ReferrerPolicy": {
+              "Override": false,
+              "ReferrerPolicy": "strict-origin-when-cross-origin",
+            },
+            "StrictTransportSecurity": {
+              "AccessControlMaxAgeSec": 31536000,
+              "Override": false,
+            },
+            "XSSProtection": {
+              "ModeBlock": true,
+              "Override": false,
+              "Protection": true,
+            },
+          },
+        },
+      },
+      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
     },
     "jasonduffettnetnaomideployAwsCliLayerC9AF7F65": {
       "Properties": {
