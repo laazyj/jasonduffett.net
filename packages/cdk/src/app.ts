@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { templateTextPolicy } from "@composurecdk/cloudformation";
-import { at, compose, ref } from "@composurecdk/core";
+import { BUILD_SCOPE, at, compose, ref } from "@composurecdk/core";
 import { createNsRecordBuilder, type HostedZoneBuilderResult } from "@composurecdk/route53";
 import { topicPolicyConflictPolicy } from "@composurecdk/sns";
 
@@ -222,7 +222,12 @@ export function buildApp({
       ...perSubsite("Delegation", (key) => ["jduffett", key]),
     },
   )
-    .withStacks(perSubsite("Delegation", () => dnsStack))
+    // The apex and subsites route their own components to stacks.
+    .withStacks({
+      jduffett: BUILD_SCOPE,
+      ...perSubsite("", () => BUILD_SCOPE),
+      ...perSubsite("Delegation", () => dnsStack),
+    })
     .build(app, CONFIG.domain);
 
   // -- CI Support -- //

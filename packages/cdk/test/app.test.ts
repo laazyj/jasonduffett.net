@@ -36,6 +36,11 @@ const SUBSITES = [
   { key: "naomi", name: "Naomi", subdomain: "naomi.jasonduffett.net" },
 ] as const satisfies readonly { key: SubsiteKey; name: string; subdomain: string }[];
 
+const SITE_STACK_NAMES = [
+  "JasonDuffettNetSiteStack",
+  ...SUBSITES.map(({ name }) => `JasonDuffettNet${name}SiteStack` as const),
+] as const;
+
 const stackTemplate = (app: App, name: (typeof STACK_NAMES)[number]) =>
   Template.fromStack(app.node.findChild(name) as Stack);
 
@@ -252,10 +257,7 @@ describe("app synthesis", () => {
     });
   });
 
-  describe.each([
-    "JasonDuffettNetSiteStack",
-    ...SUBSITES.map(({ name }) => `JasonDuffettNet${name}SiteStack` as const),
-  ] as const)("%s response headers policy", (name) => {
+  describe.each(SITE_STACK_NAMES)("%s response headers policy", (name) => {
     // The viewer-response function sets Cache-Control on every other response
     // but never runs on errors, so the 404 page's comes from this policy. A
     // behavior takes one policy, so it also has to keep every header of the
@@ -287,6 +289,14 @@ describe("app synthesis", () => {
           DefaultCacheBehavior: Match.objectLike({ ResponseHeadersPolicyId: { Ref: policyId } }),
         }),
       });
+    });
+  });
+
+  // Setting retention rules mustn't drop this default.
+  it.each(SITE_STACK_NAMES)("%s aborts incomplete multipart uploads on every bucket", (name) => {
+    const abort = { AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 } };
+    stackTemplate(app, name).allResourcesProperties("AWS::S3::Bucket", {
+      LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike(abort)]) },
     });
   });
 
