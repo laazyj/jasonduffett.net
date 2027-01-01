@@ -42,7 +42,7 @@ const SITE_STACK_NAMES = [
 ] as const;
 
 const stackTemplate = (app: App, name: (typeof STACK_NAMES)[number]) =>
-  Template.fromStack(app.node.findChild(name) as Stack);
+  Template.fromStack(Stack.of(app.node.findChild(name)));
 
 describe("app synthesis", () => {
   let app: App;
