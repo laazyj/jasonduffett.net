@@ -1,10 +1,12 @@
 import { App, Duration, Stack } from "aws-cdk-lib";
 import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
+import { type ITopic } from "aws-cdk-lib/aws-sns";
+import { type IConstruct } from "constructs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { templateTextPolicy } from "@composurecdk/cloudformation";
-import { alarmActionsPolicy, type AlarmMatchContext } from "@composurecdk/cloudwatch";
+import { alarmActionsPolicy } from "@composurecdk/cloudwatch";
 import { BUILD_SCOPE, at, combine, compose, ref } from "@composurecdk/core";
 import { createNsRecordBuilder, type HostedZoneBuilderResult } from "@composurecdk/route53";
 import { topicPolicyConflictPolicy, type TopicBuilderResult } from "@composurecdk/sns";
@@ -56,6 +58,23 @@ export interface BuildAppOptions {
 }
 
 /**
+ * Alarm actions that notify the one topic in each alarm's own region, since an
+ * alarm can only notify a topic in its region. An alarm in a region with no
+ * topic fails synth rather than notify no one.
+ */
+export const sameRegionTopicActions = (topics: readonly ITopic[]) => {
+  const actions = new Map(topics.map((topic) => [Stack.of(topic).region, new SnsAction(topic)]));
+  return ({ cfn }: { cfn: IConstruct }) => {
+    const region = Stack.of(cfn).region;
+    const action = actions.get(region);
+    if (!action) {
+      throw new Error(`No alert topic for alarms in ${region}: ${cfn.node.path}`);
+    }
+    return [action];
+  };
+};
+
+/**
  * Constructs the App + stacks but does not call `synth()`. Tests import this
  * to snapshot the same wiring CDK actually deploys.
  */
@@ -102,20 +121,7 @@ export function buildApp({
           edge: ref<TopicBuilderResult>("usEast1Alerts"),
           site: ref<TopicBuilderResult>("siteAlerts"),
         },
-        ({ edge, site }) => {
-          const topics = [edge.topic, site.topic].map((topic) => ({
-            region: Stack.of(topic).region,
-            action: new SnsAction(topic),
-          }));
-          return ({ cfn }: AlarmMatchContext) => {
-            const region = Stack.of(cfn).region;
-            const topic = topics.find((t) => t.region === region);
-            if (!topic) {
-              throw new Error(`No alert topic for alarms in ${region}: ${cfn.node.path}`);
-            }
-            return [topic.action];
-          };
-        },
+        ({ edge, site }) => sameRegionTopicActions([edge.topic, site.topic]),
       ),
     },
   });

@@ -1,12 +1,15 @@
 import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
+import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
+import { Topic } from "aws-cdk-lib/aws-sns";
+import { Construct } from "constructs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { constraints } from "@composurecdk/cloudformation";
 
-import { buildApp, type SubsiteKey } from "../src/app.js";
+import { buildApp, sameRegionTopicActions, type SubsiteKey } from "../src/app.js";
 import { addCiOidc } from "../src/stacks/ci-oidc-stack.js";
 import { CACHE_CONTROL } from "../src/response-headers-function.js";
 import { HEALTH_CHECK_REGIONS } from "../src/shared.js";
@@ -549,5 +552,24 @@ describe("app synthesis", () => {
         Namespace: "AWS/CloudFront",
       });
     });
+  });
+});
+
+describe("sameRegionTopicActions", () => {
+  const app = new App();
+  const inRegion = (region: string) => new Stack(app, region, { env: { region } });
+  const edge = new Topic(inRegion("us-east-1"), "Alerts");
+  const site = new Topic(inRegion("eu-west-2"), "Alerts");
+  const actionsFor = sameRegionTopicActions([edge, site]);
+  const alarmIn = (stack: Stack) => ({ cfn: new Construct(stack, "Alarm") });
+
+  it("notifies the topic in the alarm's region", () => {
+    expect(actionsFor(alarmIn(Stack.of(site)))).toEqual([new SnsAction(site)]);
+  });
+
+  it("fails for an alarm in a region with no topic", () => {
+    expect(() => actionsFor(alarmIn(inRegion("eu-west-1")))).toThrow(
+      "No alert topic for alarms in eu-west-1: eu-west-1/Alarm",
+    );
   });
 });
