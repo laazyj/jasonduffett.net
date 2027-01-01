@@ -6,19 +6,14 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
-import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
-import { HealthCheckType } from "aws-cdk-lib/aws-route53";
 import { Source } from "aws-cdk-lib/aws-s3-deployment";
-import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
 
 import { compose, ref } from "@composurecdk/core";
 import { createCertificateBuilder, type CertificateBuilderResult } from "@composurecdk/acm";
 import { createBudgetBuilder } from "@composurecdk/budgets";
-import { alarmActionsPolicy } from "@composurecdk/cloudwatch";
 import {
   cloudfrontAliasTarget,
   createHealthCheckAlarmBuilder,
-  createHealthCheckBuilder,
   createHostedZoneBuilder,
   type HealthCheckBuilderResult,
   type HostedZoneBuilderResult,
@@ -28,20 +23,27 @@ import {
   createBucketBuilder,
   createBucketDeploymentBuilder,
   type BucketBuilderResult,
-  type IBucketBuilder,
 } from "@composurecdk/s3";
 import {
   createCloudFrontAlarmBuilder,
   createDistributionBuilder,
   type DistributionBuilderResult,
 } from "@composurecdk/cloudfront";
-import { createTopicBuilder, type TopicBuilderResult } from "@composurecdk/sns";
+import { type TopicBuilderResult } from "@composurecdk/sns";
 import { outputs } from "@composurecdk/cloudformation";
 
 import { responseHeadersFunction } from "./response-headers-function.js";
 import { createResponseHeadersPolicy } from "./response-headers-policy.js";
 import { buildRedirectFunctionCode } from "./redirect-function.js";
 import { loadRedirects } from "./redirects.js";
+import {
+  ACCESS_LOGS,
+  alertTopic,
+  NOT_FOUND_ERROR_RESPONSES,
+  routeAlarmActions,
+  siteHealthCheck,
+  topicArnOutput,
+} from "./shared.js";
 import { ZONE_RECORDS } from "./zone-records.js";
 
 // Pinning the hosted zone's CFN logical ID decouples it from the construct
@@ -51,21 +53,6 @@ import { ZONE_RECORDS } from "./zone-records.js";
 // this stack. Records intentionally get path-derived IDs; recreating them is
 // cheap.
 const HOSTED_ZONE_LOGICAL_ID = "HostedZone";
-
-// 90 days is shorter than the package default of 731 days, but ample audit
-// runway for a personal blog and well below the threshold where stored log
-// volume meaningfully shows up against the budget alarm. For every site's S3 and
-// CloudFront logs; the privacy pages state the period.
-export const ACCESS_LOGS = {
-  prefix: "logs/",
-  configure: (sub: IBucketBuilder) => sub.lifecycleRules([{ expiration: Duration.days(90) }]),
-};
-
-// Route 53 health checkers poll from every supported region by default, each
-// region running several checkers every 30 seconds — about 1.4M requests per
-// site per month, each also a CloudFront Function execution. Three regions is
-// the minimum Route 53 accepts.
-export const HEALTH_CHECK_REGIONS = ["us-east-1", "us-west-2", "eu-west-1"];
 
 export interface SystemStacks {
   /** Route 53 hosted zone + records. Region is cosmetic — Route 53 is global. */
@@ -82,14 +69,6 @@ export interface SystemStacks {
    */
   readonly cdnAlarmsStack: Stack;
 }
-
-const topicArnOutput = (refName: "usEast1Alerts" | "siteAlerts", role: string) => ({
-  value: ref<TopicBuilderResult>(refName)
-    .get("topic")
-    .map((t) => t.topicArn),
-  description: `Subscribe here to receive ${role}.`,
-  scope: refName,
-});
 
 export interface SystemOptions {
   /** Apex domain — e.g. `jasonduffett.net`. `www.{domain}` is computed from it. */
@@ -162,24 +141,14 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
         .subjectAlternativeNames([www])
         .validationZone(hostedZone),
 
-      // CloudWatch alarms can only target same-region SNS topics, so one topic per region.
-      // The recommended SNS delivery-failure alarms are off on both topics: the
-      // alarmActionsPolicy calls below would route them to the topic they
-      // monitor, so a failing topic could not report itself (@composurecdk/sns
-      // warns at synth if they are re-enabled that way).
-      usEast1Alerts: createTopicBuilder()
-        .displayName(`${domain} us-east-1 alerts`)
-        .addSubscription("email", new EmailSubscription(alertEmail))
-        .recommendedAlarms(false),
-      siteAlerts: createTopicBuilder()
-        .displayName(`${domain} site alerts`)
-        .addSubscription("email", new EmailSubscription(alertEmail))
-        .recommendedAlarms(false),
+      // One alert topic per region; see `alertTopic` in shared.ts.
+      usEast1Alerts: alertTopic(`${domain} us-east-1 alerts`, alertEmail),
+      siteAlerts: alertTopic(`${domain} site alerts`, alertEmail),
 
       // Notifies usEast1Alerts at AWS-recommended thresholds (80% actual, 100%
       // forecasted). The builder adds a budgets.amazonaws.com:Publish grant
-      // to the topic's own access policy — distinct from the alarmActionsPolicy
-      // wired in the afterBuild block below.
+      // to the topic's own access policy — distinct from the alarm routing
+      // `routeAlarmActions` adds below.
       // 6 USD covers steady-state CloudFront + Route 53 + S3 for a low-traffic
       // personal blog with healthy headroom; raise it if you add anything
       // ongoing (Lambda@Edge, larger CloudFront price class, etc.).
@@ -217,20 +186,7 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
             responseHeadersFunction(siteStack.stackName),
           ],
         })
-        .errorResponses([
-          {
-            httpStatus: 403,
-            responseHttpStatus: 404,
-            responsePagePath: "/404.html",
-            ttl: Duration.seconds(60),
-          },
-          {
-            httpStatus: 404,
-            responseHttpStatus: 404,
-            responsePagePath: "/404.html",
-            ttl: Duration.seconds(60),
-          },
-        ])
+        .errorResponses(NOT_FOUND_ERROR_RESPONSES)
         // CloudFront metrics only emit in us-east-1; alarms must live there too.
         .recommendedAlarms(false),
       // Only the 5xx error-rate alarm is kept. Origin latency has no data without
@@ -243,17 +199,9 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
 
       // Route 53 health check on the public apex. Health checks are global
       // resources so the construct can live in any region; we co-locate it
-      // with the site for operational locality. AWS/Route53 metrics emit only
-      // in us-east-1, so the recommended alarm is suppressed here and
-      // re-created in cdnAlarmsStack via the standalone alarm builder.
-      // Latency measurement is a paid optional feature (composureCDK defaults it
-      // on); nothing alarms on it, so it's off to keep within the budget.
-      healthCheck: createHealthCheckBuilder()
-        .type(HealthCheckType.HTTPS)
-        .fqdn(domain)
-        .measureLatency(false)
-        .regions(HEALTH_CHECK_REGIONS)
-        .recommendedAlarms(false),
+      // with the site for operational locality. Its alarm is built separately,
+      // in cdnAlarmsStack; see `siteHealthCheck` in shared.ts.
+      healthCheck: siteHealthCheck(domain),
       healthCheckAlarms: createHealthCheckAlarmBuilder().healthCheck(
         ref<HealthCheckBuilderResult>("healthCheck"),
       ),
@@ -323,13 +271,5 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
     .afterBuild((_scope, _id, { zone }) => {
       (zone.hostedZone.node.defaultChild as CfnResource).overrideLogicalId(HOSTED_ZONE_LOGICAL_ID);
     })
-    .afterBuild((_scope, _id, results) => {
-      const usEast1Action = new SnsAction(results.usEast1Alerts.topic);
-      alarmActionsPolicy(usEast1AlertsStack, { defaults: { alarmActions: [usEast1Action] } });
-      alarmActionsPolicy(certStack, { defaults: { alarmActions: [usEast1Action] } });
-      alarmActionsPolicy(cdnAlarmsStack, { defaults: { alarmActions: [usEast1Action] } });
-      alarmActionsPolicy(siteStack, {
-        defaults: { alarmActions: [new SnsAction(results.siteAlerts.topic)] },
-      });
-    });
+    .afterBuild(routeAlarmActions(stacks));
 }

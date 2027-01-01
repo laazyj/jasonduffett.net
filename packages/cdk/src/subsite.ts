@@ -6,18 +6,13 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
-import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
-import { HealthCheckType } from "aws-cdk-lib/aws-route53";
 import { Source } from "aws-cdk-lib/aws-s3-deployment";
-import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
 
 import { compose, ref } from "@composurecdk/core";
 import { createCertificateBuilder, type CertificateBuilderResult } from "@composurecdk/acm";
-import { alarmActionsPolicy } from "@composurecdk/cloudwatch";
 import {
   cloudfrontAliasTarget,
   createHealthCheckAlarmBuilder,
-  createHealthCheckBuilder,
   createHostedZoneBuilder,
   type HealthCheckBuilderResult,
   type HostedZoneBuilderResult,
@@ -33,13 +28,19 @@ import {
   createDistributionBuilder,
   type DistributionBuilderResult,
 } from "@composurecdk/cloudfront";
-import { createTopicBuilder, type TopicBuilderResult } from "@composurecdk/sns";
 import { outputs } from "@composurecdk/cloudformation";
 
 import { CONSENT_FUNCTION_CODE } from "./consent-endpoint.js";
 import { responseHeadersFunction } from "./response-headers-function.js";
 import { createResponseHeadersPolicy } from "./response-headers-policy.js";
-import { ACCESS_LOGS, HEALTH_CHECK_REGIONS } from "./system.js";
+import {
+  ACCESS_LOGS,
+  alertTopic,
+  NOT_FOUND_ERROR_RESPONSES,
+  routeAlarmActions,
+  siteHealthCheck,
+  topicArnOutput,
+} from "./shared.js";
 
 /**
  * Viewer-request CloudFront Function shared by every subsite. Unlike the apex
@@ -103,14 +104,6 @@ export interface SubsiteOptions {
   readonly alertEmail: string;
 }
 
-const topicArnOutput = (refName: "usEast1Alerts" | "siteAlerts", role: string) => ({
-  value: ref<TopicBuilderResult>(refName)
-    .get("topic")
-    .map((t) => t.topicArn),
-  description: `Subscribe here to receive ${role}.`,
-  scope: refName,
-});
-
 /**
  * Self-contained subsite for one subdomain of the apex — `clara.` and `naomi.`
  * are both built from here. Mirrors the apex `createSystem()` wiring (see
@@ -161,18 +154,9 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
       // lands in certStack (us-east-1) and is wired to usEast1Alerts below.
       cert: createCertificateBuilder().domainName(subdomain).validationZone(zone),
 
-      // CloudWatch alarms can only target a same-region SNS topic, so one topic
-      // per region — matching the apex split.
-      // Recommended SNS delivery-failure alarms are off, as on the apex (see
-      // system.ts).
-      usEast1Alerts: createTopicBuilder()
-        .displayName(`${subdomain} us-east-1 alerts`)
-        .addSubscription("email", new EmailSubscription(alertEmail))
-        .recommendedAlarms(false),
-      siteAlerts: createTopicBuilder()
-        .displayName(`${subdomain} site alerts`)
-        .addSubscription("email", new EmailSubscription(alertEmail))
-        .recommendedAlarms(false),
+      // One alert topic per region, matching the apex; see `alertTopic` in shared.ts.
+      usEast1Alerts: alertTopic(`${subdomain} us-east-1 alerts`, alertEmail),
+      siteAlerts: alertTopic(`${subdomain} site alerts`, alertEmail),
 
       bucket: createBucketBuilder()
         .serverAccessLogs(ACCESS_LOGS)
@@ -199,20 +183,7 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
             responseHeadersFunction(siteStack.stackName),
           ],
         })
-        .errorResponses([
-          {
-            httpStatus: 403,
-            responseHttpStatus: 404,
-            responsePagePath: "/404.html",
-            ttl: Duration.seconds(60),
-          },
-          {
-            httpStatus: 404,
-            responseHttpStatus: 404,
-            responsePagePath: "/404.html",
-            ttl: Duration.seconds(60),
-          },
-        ])
+        .errorResponses(NOT_FOUND_ERROR_RESPONSES)
         // CloudFront metrics only emit in us-east-1; alarms must live there too.
         .recommendedAlarms(false),
       // Only the 5xx error-rate alarm is kept: origin latency needs paid additional
@@ -222,16 +193,9 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
         .distribution(ref<DistributionBuilderResult>("cdn"))
         .recommendedAlarms({ originLatency: false }),
 
-      // Route 53 health check on the public subdomain. AWS/Route53 metrics emit
-      // only in us-east-1, so the recommended alarm is suppressed here and
-      // re-created in cdnAlarmsStack via the standalone alarm builder.
-      // Latency off and checker regions limited for cost (see system.ts).
-      healthCheck: createHealthCheckBuilder()
-        .type(HealthCheckType.HTTPS)
-        .fqdn(subdomain)
-        .measureLatency(false)
-        .regions(HEALTH_CHECK_REGIONS)
-        .recommendedAlarms(false),
+      // Route 53 health check on the public subdomain. Its alarm is built
+      // separately, in cdnAlarmsStack; see `siteHealthCheck` in shared.ts.
+      healthCheck: siteHealthCheck(subdomain),
       healthCheckAlarms: createHealthCheckAlarmBuilder().healthCheck(
         ref<HealthCheckBuilderResult>("healthCheck"),
       ),
@@ -287,13 +251,5 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
         ),
       }),
     )
-    .afterBuild((_scope, _id, results) => {
-      const usEast1Action = new SnsAction(results.usEast1Alerts.topic);
-      alarmActionsPolicy(usEast1AlertsStack, { defaults: { alarmActions: [usEast1Action] } });
-      alarmActionsPolicy(certStack, { defaults: { alarmActions: [usEast1Action] } });
-      alarmActionsPolicy(cdnAlarmsStack, { defaults: { alarmActions: [usEast1Action] } });
-      alarmActionsPolicy(siteStack, {
-        defaults: { alarmActions: [new SnsAction(results.siteAlerts.topic)] },
-      });
-    });
+    .afterBuild(routeAlarmActions(stacks));
 }
