@@ -153,10 +153,12 @@
       "UpdateReplacePolicy": "Delete",
     },
     "HostedZone": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Name": "jasonduffett.net.",
       },
       "Type": "AWS::Route53::HostedZone",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetclaraDelegationC963CBC9": {
       "Properties": {
@@ -176,10 +178,12 @@
       "Type": "AWS::Route53::RecordSet",
     },
     "jasonduffettnetclarazoneE81AE0A0": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Name": "clara.jasonduffett.net.",
       },
       "Type": "AWS::Route53::HostedZone",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetnaomiDelegation0F7A37F9": {
       "Properties": {
@@ -199,10 +203,12 @@
       "Type": "AWS::Route53::RecordSet",
     },
     "jasonduffettnetnaomizoneC7AC0F3B": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Name": "naomi.jasonduffett.net.",
       },
       "Type": "AWS::Route53::HostedZone",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetrecordsaexchange264619CE": {
       "Properties": {

@@ -1,4 +1,4 @@
-import { type CfnResource, Duration, Fn, type Stack } from "aws-cdk-lib";
+import { Duration, Fn, type Stack } from "aws-cdk-lib";
 import {
   FunctionCode,
   FunctionEventType,
@@ -8,7 +8,7 @@ import {
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import { Source } from "aws-cdk-lib/aws-s3-deployment";
 
-import { compose, ref } from "@composurecdk/core";
+import { at, compose, ref } from "@composurecdk/core";
 import { createCertificateBuilder, type CertificateBuilderResult } from "@composurecdk/acm";
 import { createBudgetBuilder } from "@composurecdk/budgets";
 import {
@@ -30,7 +30,7 @@ import {
   type DistributionBuilderResult,
 } from "@composurecdk/cloudfront";
 import { type TopicBuilderResult } from "@composurecdk/sns";
-import { outputs } from "@composurecdk/cloudformation";
+import { outputs, overrideLogicalIds } from "@composurecdk/cloudformation";
 
 import { responseHeadersFunction } from "./response-headers-function.js";
 import { createResponseHeadersPolicy } from "./response-headers-policy.js";
@@ -94,9 +94,9 @@ export interface SystemOptions {
  *  3. **`.withStacks()` + `.afterBuild()`** — `withStacks()` routes each
  *     builder to a specific Stack (used here to keep the cross-region graph
  *     acyclic). `afterBuild()` runs after every builder has produced its
- *     result and is the place to register stack outputs and override CFN
- *     logical IDs. Cross-cutting wiring, such as alarm routing, is an
- *     app-wide policy installed in `app.ts`.
+ *     result and is the place to register stack outputs. A logical ID is
+ *     pinned on its component with `overrideLogicalIds()`, and cross-cutting
+ *     wiring, such as alarm routing, is an app-wide policy in `app.ts`.
  *
  * Cross-region note: alarms can only target same-region SNS topics, and
  * CloudFront/Route53 metrics only emit in `us-east-1`. The `usEast1Alerts`
@@ -130,7 +130,12 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
       // had no query logging under 0.7.0. Opt out to preserve that behaviour.
       // See https://github.com/laazyj/composureCDK/issues/142 for the upstream
       // discussion on making this default region-adaptive.
-      zone: createHostedZoneBuilder().zoneName(domain).queryLogging(false),
+      zone: overrideLogicalIds(
+        createHostedZoneBuilder().zoneName(domain).queryLogging(false),
+        (r) => ({
+          [HOSTED_ZONE_LOGICAL_ID]: r.hostedZone,
+        }),
+      ),
       records: zoneRecords(ZONE_RECORDS).zone(hostedZone),
       // Routed to siteStack in withStacks() so the stack graph stays acyclic.
       aliasRecords: zoneRecords(aliasSpecs).zone(hostedZone),
@@ -142,8 +147,11 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
         .validationZone(hostedZone),
 
       // One alert topic per region; see `alertTopic` in shared.ts.
-      usEast1Alerts: alertTopic(`${domain} us-east-1 alerts`, alertEmail),
-      siteAlerts: alertTopic(`${domain} site alerts`, alertEmail),
+      usEast1Alerts: at.relative(
+        "usEast1Alerts",
+        alertTopic(`${domain} us-east-1 alerts`, alertEmail),
+      ),
+      siteAlerts: at.relative("siteAlerts", alertTopic(`${domain} site alerts`, alertEmail)),
 
       // Notifies usEast1Alerts at AWS-recommended thresholds (80% actual, 100%
       // forecasted). The builder adds a budgets.amazonaws.com:Publish grant
@@ -161,34 +169,40 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
       // Site. Builder defaults give us versioning, RETAIN, server access logging,
       // 7-day multipart abort, and 365-day noncurrent expiration; only override
       // where the personal-blog scale wants tighter retention than the defaults.
-      bucket: createBucketBuilder()
-        .serverAccessLogs(ACCESS_LOGS)
-        .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
-      cdn: createDistributionBuilder()
-        .comment(domain)
-        .domainNames([domain, www])
-        .certificate(certificate)
-        .defaultRootObject("index.html")
-        .priceClass(PriceClass.PRICE_CLASS_100)
-        .accessLogs(ACCESS_LOGS)
-        .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
-        .defaultBehavior({
-          viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-          responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
-          functions: [
-            {
-              eventType: FunctionEventType.VIEWER_REQUEST,
-              functionName: `${siteStack.stackName}-redirect`,
-              code: FunctionCode.fromInline(buildRedirectFunctionCode(domain, redirects)),
-              comment: "www->apex 301 + consent endpoint + old-URL redirect map",
-              recommendedAlarms: false,
-            },
-            responseHeadersFunction(siteStack.stackName),
-          ],
-        })
-        .errorResponses(NOT_FOUND_ERROR_RESPONSES)
-        // CloudFront metrics only emit in us-east-1; alarms must live there too.
-        .recommendedAlarms(false),
+      bucket: at.relative(
+        "bucket",
+        createBucketBuilder()
+          .serverAccessLogs(ACCESS_LOGS)
+          .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
+      ),
+      cdn: at.relative(
+        "cdn",
+        createDistributionBuilder()
+          .comment(domain)
+          .domainNames([domain, www])
+          .certificate(certificate)
+          .defaultRootObject("index.html")
+          .priceClass(PriceClass.PRICE_CLASS_100)
+          .accessLogs(ACCESS_LOGS)
+          .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
+          .defaultBehavior({
+            viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+            responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
+            functions: [
+              {
+                eventType: FunctionEventType.VIEWER_REQUEST,
+                functionName: `${siteStack.stackName}-redirect`,
+                code: FunctionCode.fromInline(buildRedirectFunctionCode(domain, redirects)),
+                comment: "www->apex 301 + consent endpoint + old-URL redirect map",
+                recommendedAlarms: false,
+              },
+              responseHeadersFunction(siteStack.stackName),
+            ],
+          })
+          .errorResponses(NOT_FOUND_ERROR_RESPONSES)
+          // CloudFront metrics only emit in us-east-1; alarms must live there too.
+          .recommendedAlarms(false),
+      ),
       // Only the 5xx error-rate alarm is kept. Origin latency has no data without
       // CloudFront's paid additional metrics, and the viewer-request function's
       // own alarms (switched off on the function above) would fire only on a
@@ -267,8 +281,5 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
         ),
         SiteAlertsTopicArn: topicArnOutput("siteAlerts", "site-stack alarm notifications"),
       }),
-    )
-    .afterBuild((_scope, _id, { zone }) => {
-      (zone.hostedZone.node.defaultChild as CfnResource).overrideLogicalId(HOSTED_ZONE_LOGICAL_ID);
-    });
+    );
 }

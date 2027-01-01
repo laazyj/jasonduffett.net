@@ -1,4 +1,4 @@
-import { App, Duration, Stack } from "aws-cdk-lib";
+import { App, Duration, RemovalPolicies, Stack } from "aws-cdk-lib";
 import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
 import { type ITopic } from "aws-cdk-lib/aws-sns";
 import { type IConstruct } from "constructs";
@@ -31,6 +31,13 @@ const CONFIG = {
   primaryRegion: "eu-west-2",
   edgeRegion: "us-east-1",
 } as const;
+
+/**
+ * The id the system was first deployed under. Every construct path, and so
+ * every logical id, starts with it, so it must never change, even if
+ * `CONFIG.domain` does (see the composition in `buildApp`).
+ */
+const SYSTEM_ID = "jasonduffett.net";
 
 /**
  * Every subsite is one key. `clara` means the domain `clara.jasonduffett.net`,
@@ -108,6 +115,11 @@ export function buildApp({
   // outright, so two policy resources on one topic silently race. Fail synth on
   // that, rather than find out when an alert never arrives.
   topicPolicyConflictPolicy(app);
+
+  // Deleting a hosted zone, by deleting its stack or dropping it from the
+  // system, would rotate the name servers the registrar or a parent zone
+  // delegates to. Keep every zone, in whichever stack it lands.
+  RemovalPolicies.of(app).retain({ applyToResourceTypes: ["AWS::Route53::HostedZone"] });
 
   // Every alarm notifies its own system's alert topic in its own region (an
   // alarm can only notify a topic in its region). The apex and each subsite
@@ -208,13 +220,9 @@ export function buildApp({
   // construct path (and thus every CloudFormation logical id) — replacing the
   // live apex resources. `at()` pins the apex sub-lifecycle's build id so its
   // components keep building at `jasonduffett.net/<key>` regardless of the
-  // outer key. The subsites nest without pinning: they were deployed under
-  // these keys from the start.
-  //
-  // The pinned id is a hard-coded literal, not `CONFIG.domain`: it records the
-  // path these resources were originally deployed at and must stay fixed even
-  // if the apex is later re-pointed at a different domain — otherwise the pin
-  // would rotate with the config and replace every live resource.
+  // outer key. Each subsite was deployed under its own key, and `at.relative()`
+  // pins that segment, so renaming a key in this map moves no resource. Both
+  // the build id and the apex pin are `SYSTEM_ID`, never `CONFIG.domain`.
   const delegation = (key: SubsiteKey) =>
     createNsRecordBuilder()
       .zone(ref<{ zone: HostedZoneBuilderResult }>("jduffett").get("zone").get("hostedZone"))
@@ -238,19 +246,22 @@ export function buildApp({
   compose(
     {
       jduffett: at(
-        "jasonduffett.net",
+        SYSTEM_ID,
         createSystem(
           { dnsStack, usEast1AlertsStack, certStack, siteStack, cdnAlarmsStack },
           { domain: CONFIG.domain, siteContentPath, alertEmail },
         ),
       ),
       ...perSubsite("", (key) =>
-        createSubsite(subsiteStacks(key), {
-          subdomain: `${key}.${CONFIG.domain}`,
-          name: pascal(key),
-          siteContentPath: subsiteContentPaths[key],
-          alertEmail,
-        }),
+        at.relative(
+          key,
+          createSubsite(subsiteStacks(key), {
+            subdomain: `${key}.${CONFIG.domain}`,
+            name: pascal(key),
+            siteContentPath: subsiteContentPaths[key],
+            alertEmail,
+          }),
+        ),
       ),
       ...perSubsite("Delegation", delegation),
     },
@@ -266,7 +277,7 @@ export function buildApp({
       ...perSubsite("", () => BUILD_SCOPE),
       ...perSubsite("Delegation", () => dnsStack),
     })
-    .build(app, CONFIG.domain);
+    .build(app, SYSTEM_ID);
 
   // -- CI Support -- //
 

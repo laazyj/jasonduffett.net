@@ -8,7 +8,7 @@ import {
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import { Source } from "aws-cdk-lib/aws-s3-deployment";
 
-import { compose, ref } from "@composurecdk/core";
+import { at, compose, ref } from "@composurecdk/core";
 import { createCertificateBuilder, type CertificateBuilderResult } from "@composurecdk/acm";
 import {
   cloudfrontAliasTarget,
@@ -144,7 +144,7 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
 
   return compose(
     {
-      zone: createHostedZoneBuilder().zoneName(subdomain).queryLogging(false),
+      zone: at.relative("zone", createHostedZoneBuilder().zoneName(subdomain).queryLogging(false)),
       // Routed to siteStack (not dnsStack) so the stack graph stays acyclic —
       // these depend on both the zone and the distribution.
       aliasRecords: zoneRecords(aliasSpecs).zone(zone),
@@ -154,37 +154,46 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
       cert: createCertificateBuilder().domainName(subdomain).validationZone(zone),
 
       // One alert topic per region, matching the apex; see `alertTopic` in shared.ts.
-      usEast1Alerts: alertTopic(`${subdomain} us-east-1 alerts`, alertEmail),
-      siteAlerts: alertTopic(`${subdomain} site alerts`, alertEmail),
+      usEast1Alerts: at.relative(
+        "usEast1Alerts",
+        alertTopic(`${subdomain} us-east-1 alerts`, alertEmail),
+      ),
+      siteAlerts: at.relative("siteAlerts", alertTopic(`${subdomain} site alerts`, alertEmail)),
 
-      bucket: createBucketBuilder()
-        .serverAccessLogs(ACCESS_LOGS)
-        .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
-      cdn: createDistributionBuilder()
-        .comment(subdomain)
-        .domainNames([subdomain])
-        .certificate(certificate)
-        .defaultRootObject("index.html")
-        .priceClass(PriceClass.PRICE_CLASS_100)
-        .accessLogs(ACCESS_LOGS)
-        .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
-        .defaultBehavior({
-          viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-          responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
-          functions: [
-            {
-              eventType: FunctionEventType.VIEWER_REQUEST,
-              functionName: `${siteStack.stackName}-rewrite`,
-              code: FunctionCode.fromInline(SUBSITE_REQUEST_FUNCTION_CODE),
-              comment: "consent endpoint + pretty-URL -> /index.html rewrite",
-              recommendedAlarms: false,
-            },
-            responseHeadersFunction(siteStack.stackName),
-          ],
-        })
-        .errorResponses(NOT_FOUND_ERROR_RESPONSES)
-        // CloudFront metrics only emit in us-east-1; alarms must live there too.
-        .recommendedAlarms(false),
+      bucket: at.relative(
+        "bucket",
+        createBucketBuilder()
+          .serverAccessLogs(ACCESS_LOGS)
+          .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
+      ),
+      cdn: at.relative(
+        "cdn",
+        createDistributionBuilder()
+          .comment(subdomain)
+          .domainNames([subdomain])
+          .certificate(certificate)
+          .defaultRootObject("index.html")
+          .priceClass(PriceClass.PRICE_CLASS_100)
+          .accessLogs(ACCESS_LOGS)
+          .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
+          .defaultBehavior({
+            viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+            responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
+            functions: [
+              {
+                eventType: FunctionEventType.VIEWER_REQUEST,
+                functionName: `${siteStack.stackName}-rewrite`,
+                code: FunctionCode.fromInline(SUBSITE_REQUEST_FUNCTION_CODE),
+                comment: "consent endpoint + pretty-URL -> /index.html rewrite",
+                recommendedAlarms: false,
+              },
+              responseHeadersFunction(siteStack.stackName),
+            ],
+          })
+          .errorResponses(NOT_FOUND_ERROR_RESPONSES)
+          // CloudFront metrics only emit in us-east-1; alarms must live there too.
+          .recommendedAlarms(false),
+      ),
       // Only the 5xx error-rate alarm is kept: origin latency needs paid additional
       // metrics, and a broken rewrite function (its own alarms are off above)
       // also surfaces as 5xx errors and a failing health check.
