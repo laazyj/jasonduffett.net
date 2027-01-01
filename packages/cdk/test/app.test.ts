@@ -9,7 +9,7 @@ import { constraints } from "@composurecdk/cloudformation";
 import { buildApp, type SubsiteKey } from "../src/app.js";
 import { addCiOidc } from "../src/stacks/ci-oidc-stack.js";
 import { CACHE_CONTROL } from "../src/response-headers-function.js";
-import { HEALTH_CHECK_REGIONS } from "../src/system.js";
+import { HEALTH_CHECK_REGIONS } from "../src/shared.js";
 
 const STACK_NAMES = [
   "JasonDuffettNetDnsStack",

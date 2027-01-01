@@ -1,16 +1,20 @@
 import { Duration, type Stack } from "aws-cdk-lib";
 import { type ErrorResponse } from "aws-cdk-lib/aws-cloudfront";
 import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
+import { HealthCheckType } from "aws-cdk-lib/aws-route53";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
 
 import { type AfterBuildHook, ref } from "@composurecdk/core";
 import { alarmActionsPolicy } from "@composurecdk/cloudwatch";
+import { createHealthCheckBuilder } from "@composurecdk/route53";
+import { type IBucketBuilder } from "@composurecdk/s3";
 import { createTopicBuilder, type TopicBuilderResult } from "@composurecdk/sns";
 
 /**
  * Pieces common to the apex `createSystem()` and every `createSubsite()`: both
- * build the same pair of alert topics, route alarms to them the same way, and
- * serve the same 404 page.
+ * build the same pair of alert topics, route alarms to them the same way, serve
+ * the same 404 page, keep access logs for the same period, and are health-checked
+ * the same way.
  */
 
 /** The two alert topics each system builds, by component key. */
@@ -41,7 +45,7 @@ export const topicArnOutput = (refName: AlertTopicKey, role: string) => ({
 });
 
 /** The stacks whose alarms `routeAlarmActions` routes. */
-export interface AlarmStacks {
+interface AlarmStacks {
   readonly usEast1AlertsStack: Stack;
   readonly certStack: Stack;
   readonly cdnAlarmsStack: Stack;
@@ -80,3 +84,37 @@ export const NOT_FOUND_ERROR_RESPONSES: ErrorResponse[] = [403, 404].map((httpSt
   responsePagePath: "/404.html",
   ttl: Duration.seconds(60),
 }));
+
+/**
+ * 90 days is shorter than the package default of 731 days, but ample audit
+ * runway for a personal blog and well below the threshold where stored log
+ * volume meaningfully shows up against the budget alarm. For every site's S3 and
+ * CloudFront logs; the privacy pages state the period.
+ */
+export const ACCESS_LOGS = {
+  prefix: "logs/",
+  configure: (sub: IBucketBuilder) => sub.lifecycleRules([{ expiration: Duration.days(90) }]),
+};
+
+/**
+ * Route 53 health checkers poll from every supported region by default, each
+ * region running several checkers every 30 seconds — about 1.4M requests per
+ * site per month, each also a CloudFront Function execution. Three regions is
+ * the minimum Route 53 accepts.
+ */
+export const HEALTH_CHECK_REGIONS = ["us-east-1", "us-west-2", "eu-west-1"];
+
+/**
+ * An HTTPS health check on a site's public domain. Latency measurement is a paid
+ * optional feature (composureCDK defaults it on); nothing alarms on it, so it's
+ * off to keep within the budget. AWS/Route53 metrics emit only in us-east-1, so
+ * the recommended alarm is off here and each system re-creates it in its
+ * `cdnAlarmsStack` with the standalone alarm builder.
+ */
+export const siteHealthCheck = (fqdn: string) =>
+  createHealthCheckBuilder()
+    .type(HealthCheckType.HTTPS)
+    .fqdn(fqdn)
+    .measureLatency(false)
+    .regions(HEALTH_CHECK_REGIONS)
+    .recommendedAlarms(false);

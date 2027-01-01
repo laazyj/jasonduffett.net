@@ -6,7 +6,6 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
-import { HealthCheckType } from "aws-cdk-lib/aws-route53";
 import { Source } from "aws-cdk-lib/aws-s3-deployment";
 
 import { compose, ref } from "@composurecdk/core";
@@ -14,7 +13,6 @@ import { createCertificateBuilder, type CertificateBuilderResult } from "@compos
 import {
   cloudfrontAliasTarget,
   createHealthCheckAlarmBuilder,
-  createHealthCheckBuilder,
   createHostedZoneBuilder,
   type HealthCheckBuilderResult,
   type HostedZoneBuilderResult,
@@ -36,12 +34,13 @@ import { CONSENT_FUNCTION_CODE } from "./consent-endpoint.js";
 import { responseHeadersFunction } from "./response-headers-function.js";
 import { createResponseHeadersPolicy } from "./response-headers-policy.js";
 import {
+  ACCESS_LOGS,
   alertTopic,
   NOT_FOUND_ERROR_RESPONSES,
   routeAlarmActions,
+  siteHealthCheck,
   topicArnOutput,
 } from "./shared.js";
-import { ACCESS_LOGS, HEALTH_CHECK_REGIONS } from "./system.js";
 
 /**
  * Viewer-request CloudFront Function shared by every subsite. Unlike the apex
@@ -194,16 +193,9 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
         .distribution(ref<DistributionBuilderResult>("cdn"))
         .recommendedAlarms({ originLatency: false }),
 
-      // Route 53 health check on the public subdomain. AWS/Route53 metrics emit
-      // only in us-east-1, so the recommended alarm is suppressed here and
-      // re-created in cdnAlarmsStack via the standalone alarm builder.
-      // Latency off and checker regions limited for cost (see system.ts).
-      healthCheck: createHealthCheckBuilder()
-        .type(HealthCheckType.HTTPS)
-        .fqdn(subdomain)
-        .measureLatency(false)
-        .regions(HEALTH_CHECK_REGIONS)
-        .recommendedAlarms(false),
+      // Route 53 health check on the public subdomain. Its alarm is built
+      // separately, in cdnAlarmsStack; see `siteHealthCheck` in shared.ts.
+      healthCheck: siteHealthCheck(subdomain),
       healthCheckAlarms: createHealthCheckAlarmBuilder().healthCheck(
         ref<HealthCheckBuilderResult>("healthCheck"),
       ),
