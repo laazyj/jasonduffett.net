@@ -39,8 +39,9 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
           # Anyone can comment on a public issue. Keep other people's comments out
-          # of the prompt, so they can't steer a run the owner starts.
-          include_comments_by_actor: laazyj
+          # of the prompt, so they can't steer a run the owner starts. Claude's own
+          # are let in so it can act on its reviews.
+          include_comments_by_actor: "laazyj,claude[bot]"
 
           # This is an optional setting that allows Claude to read CI results on PRs
           additional_permissions: |
