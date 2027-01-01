@@ -292,27 +292,25 @@ describe("app synthesis", () => {
     });
   });
 
-  describe.each(SITE_STACK_NAMES)("%s bucket lifecycles", (name) => {
-    // The logs hold IP addresses, and the sites' privacy pages say how long
-    // they're kept. The composureCDK default is two years.
-    it("deletes access logs after 90 days", () => {
-      const buckets = stackTemplate(app, name).findResources("AWS::S3::Bucket") as Record<
-        string,
-        { Properties: { LifecycleConfiguration?: { Rules: { ExpirationInDays?: number }[] } } }
-      >;
-      const days = Object.values(buckets)
-        .flatMap((b) => b.Properties.LifecycleConfiguration?.Rules ?? [])
-        .flatMap((rule) => rule.ExpirationInDays ?? []);
-      expect(days).toEqual([90, 90]); // S3 and CloudFront logs
+  // Setting retention rules mustn't drop this default.
+  it.each(SITE_STACK_NAMES)("%s aborts incomplete multipart uploads on every bucket", (name) => {
+    const abort = { AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 } };
+    stackTemplate(app, name).allResourcesProperties("AWS::S3::Bucket", {
+      LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike(abort)]) },
     });
+  });
 
-    // Setting retention rules mustn't drop this default.
-    it("aborts incomplete multipart uploads on every bucket", () => {
-      const abort = { AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 } };
-      stackTemplate(app, name).allResourcesProperties("AWS::S3::Bucket", {
-        LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike(abort)]) },
-      });
-    });
+  // The logs hold IP addresses, and the sites' privacy pages say how long
+  // they're kept. The composureCDK default is two years.
+  it.each(SITE_STACK_NAMES)("%s deletes access logs after 90 days", (name) => {
+    const buckets = stackTemplate(app, name).findResources("AWS::S3::Bucket") as Record<
+      string,
+      { Properties: { LifecycleConfiguration?: { Rules: { ExpirationInDays?: number }[] } } }
+    >;
+    const days = Object.values(buckets)
+      .flatMap((b) => b.Properties.LifecycleConfiguration?.Rules ?? [])
+      .flatMap((rule) => rule.ExpirationInDays ?? []);
+    expect(days).toEqual([90, 90]); // S3 and CloudFront logs
   });
 
   describe("subsite delegation", () => {
