@@ -33,8 +33,8 @@ jobs:
     # Runs the PR's code with AWS credentials, so only for PRs from people trusted with
     # this repository: an inclusion list, so bots (Dependabot, DependaBuddy, any added
     # later), forks and other contributors are all left out without being named.
-    # This gate is hygiene, not the boundary: a PR can edit this file, and `npm ci`
-    # runs dependency install scripts. The boundary is the role below, which trusts
+    # This gate is hygiene, not the boundary: a PR can edit this file, and the job
+    # runs the PR's code and its dependencies. The boundary is the role below, which trusts
     # only the `pull_request` subject and can reach nothing but CDK's read-only lookup
     # role. Never point this job at the deploy role.
     #   - The PR comes from a branch in this repository, not a fork.
