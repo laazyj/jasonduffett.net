@@ -12,5 +12,8 @@ runs:
         node-version-file: .nvmrc
         cache: npm
 
+    # No dependency needs its install script here, and some callers hold
+    # credentials. Not in .npmrc: that would stop `prepare` installing the husky
+    # hooks on a workstation.
     - shell: bash
-      run: npm ci
+      run: npm ci --ignore-scripts

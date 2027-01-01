@@ -145,7 +145,8 @@ Everything about a subsite is derived from one key: `naomi` gives the domain
 is a new `packages/<key>` Eleventy package plus its key in `SUBSITE_KEYS` —
 in [`app.ts`](packages/cdk/src/app.ts) for the infrastructure, and in
 [`scripts/_lib.mjs`](packages/cdk/scripts/_lib.mjs) so the post-deploy smoke
-test and IndexNow ping pick it up.
+test and IndexNow ping pick it up — and its `dist` in both jobs of
+[`deploy.yml`](.github/workflows/deploy.yml).
 
 Every stack opts in to `crossRegionReferences: true`, which lets CDK auto-generate the
 SSM-parameter + custom-resource plumbing for cross-region edges (`zone → cert`,
@@ -295,15 +296,21 @@ npx cdk bootstrap aws://$ACCOUNT/us-east-1   # Cert stack (CloudFront requiremen
   diff builds the sites with the base commit's SHA in their `build-sha` tag, so a PR
   that doesn't change a site shows no change to its stack (as long as that base
   commit is what's deployed).
-- **`.github/workflows/deploy.yml`** — runs on push to `main`: full verify, fresh
-  `site:build` (with `GITHUB_SHA` baked into a `<meta name="build-sha">` tag),
-  `cdk deploy` of the application stacks, post-deploy smoke test (`packages/cdk/scripts/smoke-test.mjs`),
-  redirect compatibility check, and IndexNow ping. A failure on any step fails the
-  workflow; GitHub emails the repo owner by default.
+- **`.github/workflows/deploy.yml`** — runs on push to `main`, as two jobs. `build` does
+  the full verify and builds the sites (with `GITHUB_SHA` baked into a
+  `<meta name="build-sha">` tag), with no secrets or AWS access. `deploy` takes only the
+  built sites from it, then runs `cdk deploy` of the application stacks, the post-deploy
+  smoke test (`packages/cdk/scripts/smoke-test.mjs`), the redirect compatibility check
+  and the IndexNow ping. A failure on any step fails the workflow; GitHub emails the repo
+  owner by default.
 
 Both workflows authenticate to AWS via OpenID Connect — there are no long-lived AWS
 keys in GitHub. The OIDC provider and the CI roles are managed as a CDK stack
 (`JasonDuffettNetCiOidcStack`) so the trust policies live in source control.
+
+Dependabot PRs are reviewed by DependaBuddy, a trusted agent that merges them once its
+own checks pass. Those merges deploy like any other push to `main`, with no human
+approval. This is deliberate.
 
 ### CI bootstrap (one-time)
 
