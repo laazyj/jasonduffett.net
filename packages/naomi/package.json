@@ -9,6 +9,7 @@
     "build": "eleventy",
     "start": "eleventy --serve --quiet",
     "pdf": "node scripts/build-sheet.mjs",
+    "og": "node scripts/build-og.mjs",
     "test": "vitest run",
     "coverage": "vitest run --coverage"
   },
@@ -44,12 +45,17 @@
         "dependsOn": [
           "build"
         ]
+      },
+      "og": {
+        "cache": false
       }
     }
   },
   "devDependencies": {
     "@11ty/eleventy": "^3.1.8",
-    "@vitest/coverage-v8": "^5.0.5",
+    "@jasonduffett-net/asset-versions": "*",
+    "@jasonduffett-net/consent": "*",
+    "@vitest/coverage-v8": "^5.1.1",
     "pdfjs-dist": "^6.5.438",
     "vitest": "^5.0.0"
   }

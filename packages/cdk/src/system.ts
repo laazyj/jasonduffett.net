@@ -25,6 +25,7 @@ import {
   createBucketBuilder,
   createBucketDeploymentBuilder,
   type BucketBuilderResult,
+  type IBucketBuilder,
 } from "@composurecdk/s3";
 import {
   createCloudFrontAlarmBuilder,
@@ -34,6 +35,8 @@ import {
 import { type TopicBuilderResult } from "@composurecdk/sns";
 import { outputs } from "@composurecdk/cloudformation";
 
+import { responseHeadersFunction } from "./response-headers-function.js";
+import { createResponseHeadersPolicy } from "./response-headers-policy.js";
 import { buildRedirectFunctionCode } from "./redirect-function.js";
 import { loadRedirects } from "./redirects.js";
 import {
@@ -54,8 +57,12 @@ const HOSTED_ZONE_LOGICAL_ID = "HostedZone";
 
 // 90 days is shorter than the package default of 731 days, but ample audit
 // runway for a personal blog and well below the threshold where stored log
-// volume meaningfully shows up against the budget alarm.
-const LOG_BUCKET_LIFECYCLE_RULES = [{ expiration: Duration.days(90) }];
+// volume meaningfully shows up against the budget alarm. For every site's S3 and
+// CloudFront logs; the privacy pages state the period.
+export const ACCESS_LOGS = {
+  prefix: "logs/",
+  configure: (sub: IBucketBuilder) => sub.lifecycleRules([{ expiration: Duration.days(90) }]),
+};
 
 // Route 53 health checkers poll from every supported region by default, each
 // region running several checkers every 30 seconds — about 1.4M requests per
@@ -171,10 +178,7 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
       // 7-day multipart abort, and 365-day noncurrent expiration; only override
       // where the personal-blog scale wants tighter retention than the defaults.
       bucket: createBucketBuilder()
-        .serverAccessLogs({
-          prefix: "logs/",
-          configure: (sub) => sub.lifecycleRules(LOG_BUCKET_LIFECYCLE_RULES),
-        })
+        .serverAccessLogs(ACCESS_LOGS)
         .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
       cdn: createDistributionBuilder()
         .comment(domain)
@@ -182,21 +186,20 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
         .certificate(certificate)
         .defaultRootObject("index.html")
         .priceClass(PriceClass.PRICE_CLASS_100)
-        .accessLogs({
-          prefix: "logs/",
-          configure: (sub) => sub.lifecycleRules(LOG_BUCKET_LIFECYCLE_RULES),
-        })
+        .accessLogs(ACCESS_LOGS)
         .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
         .defaultBehavior({
           viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
           functions: [
             {
               eventType: FunctionEventType.VIEWER_REQUEST,
               functionName: `${siteStack.stackName}-redirect`,
               code: FunctionCode.fromInline(buildRedirectFunctionCode(domain, redirects)),
-              comment: "www->apex 301 + old-URL redirect map",
+              comment: "www->apex 301 + consent endpoint + old-URL redirect map",
               recommendedAlarms: false,
             },
+            responseHeadersFunction(siteStack.stackName),
           ],
         })
         .errorResponses(NOT_FOUND_ERROR_RESPONSES)

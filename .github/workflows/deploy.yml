@@ -22,6 +22,8 @@ jobs:
   deploy:
     name: deploy
     runs-on: ubuntu-latest
+    # Must match the deploy role's trust (packages/cdk/src/stacks/ci-oidc-stack.ts).
+    environment: production
     env:
       ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
       GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
@@ -37,7 +39,7 @@ jobs:
 
       - run: npm run verify
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         id: aws
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
@@ -46,6 +48,9 @@ jobs:
       # cdk:deploy depends on site:build via Nx, and GITHUB_SHA/GA_MEASUREMENT_ID
       # are declared cache inputs — so the site rebuilds when this commit changes
       # and the build-sha meta tag reflects this exact commit.
+      # cdk:deploy names the application stacks and leaves out
+      # JasonDuffettNetCiOidcStack, so this role never redeploys its own trust
+      # policy. That stack is deployed from a workstation (see the README).
       - name: cdk deploy
         env:
           CDK_DEFAULT_ACCOUNT: ${{ steps.aws.outputs.aws-account-id }}

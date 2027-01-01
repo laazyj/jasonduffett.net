@@ -397,6 +397,46 @@
       "Type": "Custom::CrossRegionExportWriter",
       "UpdateReplacePolicy": "Delete",
     },
+    "ResponseHeaders84BC52D6": {
+      "Properties": {
+        "ResponseHeadersPolicyConfig": {
+          "Comment": "Security headers + Cache-Control for error pages",
+          "CustomHeadersConfig": {
+            "Items": [
+              {
+                "Header": "Cache-Control",
+                "Override": false,
+                "Value": "public, max-age=0, must-revalidate",
+              },
+            ],
+          },
+          "Name": "JasonDuffettNetClaraSiteStackResponseHeadersE6C88865",
+          "SecurityHeadersConfig": {
+            "ContentTypeOptions": {
+              "Override": false,
+            },
+            "FrameOptions": {
+              "FrameOption": "SAMEORIGIN",
+              "Override": false,
+            },
+            "ReferrerPolicy": {
+              "Override": false,
+              "ReferrerPolicy": "strict-origin-when-cross-origin",
+            },
+            "StrictTransportSecurity": {
+              "AccessControlMaxAgeSec": 31536000,
+              "Override": false,
+            },
+            "XSSProtection": {
+              "ModeBlock": true,
+              "Override": false,
+              "Protection": true,
+            },
+          },
+        },
+      },
+      "Type": "AWS::CloudFront::ResponseHeadersPolicy",
+    },
     "jasonduffettnetclaraaliasRecordsaApexE8E09C97": {
       "Properties": {
         "AliasTarget": {
@@ -466,6 +506,13 @@
         "LifecycleConfiguration": {
           "Rules": [
             {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7,
+              },
+              "Id": "AbortIncompleteMultipartUploadAfter7Days",
+              "Status": "Enabled",
+            },
+            {
               "NoncurrentVersionExpiration": {
                 "NoncurrentDays": 30,
               },
@@ -520,8 +567,7 @@
               "Status": "Enabled",
             },
             {
-              "ExpirationInDays": 731,
-              "Id": "ExpireAccessLogsAfter2Years",
+              "ExpirationInDays": 90,
               "Status": "Enabled",
             },
           ],
@@ -544,6 +590,7 @@
       "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetclarabucketAccessLogsPolicyFE7AC547": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetclarabucketAccessLogsDB93A810",
@@ -623,8 +670,10 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetclarabucketPolicy85B5FF61": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetclarabucket844D8656",
@@ -714,6 +763,7 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetclaracdn3132E454": {
       "DependsOn": [
@@ -753,8 +803,19 @@
                   ],
                 },
               },
+              {
+                "EventType": "viewer-response",
+                "FunctionARN": {
+                  "Fn::GetAtt": [
+                    "jasonduffettnetclaracdnDefaultBehaviorViewerResponseFn85C9436E",
+                    "FunctionARN",
+                  ],
+                },
+              },
             ],
-            "ResponseHeadersPolicyId": "67f7725c-6f97-4210-82d7-5512b31e9d03",
+            "ResponseHeadersPolicyId": {
+              "Ref": "ResponseHeaders84BC52D6",
+            },
             "TargetOriginId": "JasonDuffettNetClaraSiteStackjasonduffettnetclaracdnOrigin1E171CDE6",
             "ViewerProtocolPolicy": "redirect-to-https",
           },
@@ -828,8 +889,7 @@
               "Status": "Enabled",
             },
             {
-              "ExpirationInDays": 731,
-              "Id": "ExpireAccessLogsAfter2Years",
+              "ExpirationInDays": 90,
               "Status": "Enabled",
             },
           ],
@@ -852,6 +912,7 @@
       "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetclaracdnAccessLogsPolicy6120D2F6": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetclaracdnAccessLogs4EAC48DE",
@@ -897,13 +958,28 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetclaracdnDefaultBehaviorViewerRequestFn72043065": {
       "Properties": {
         "AutoPublish": true,
-        "FunctionCode": "function handler(event) {
+        "FunctionCode": "var CONSENT = {"path":"/consent","cookie":"jd-consent-v1","attributes":"Max-Age=15552000; Path=/; Secure; SameSite=Lax","header":"x-consent","cacheControl":"no-store"};
+
+function consentResponse(req) {
+  var choice = req.querystring.v && req.querystring.v.value;
+  var headers = { "cache-control": { value: CONSENT.cacheControl } };
+  if (!req.headers[CONSENT.header] || (choice !== "granted" && choice !== "denied")) {
+    return { statusCode: 400, statusDescription: "Bad Request", headers: headers };
+  }
+  var cookies = {};
+  cookies[CONSENT.cookie] = { value: choice, attributes: CONSENT.attributes };
+  return { statusCode: 204, statusDescription: "No Content", headers: headers, cookies: cookies };
+}
+
+function handler(event) {
   var req = event.request;
   var uri = req.uri;
+  if (uri === CONSENT.path) return consentResponse(req);
   if (uri.endsWith("/")) {
     req.uri = uri + "index.html";
   } else if (uri.lastIndexOf(".") < uri.lastIndexOf("/")) {
@@ -912,10 +988,43 @@
   return req;
 }",
         "FunctionConfig": {
-          "Comment": "pretty-URL -> /index.html rewrite",
+          "Comment": "consent endpoint + pretty-URL -> /index.html rewrite",
           "Runtime": "cloudfront-js-2.0",
         },
         "Name": "JasonDuffettNetClaraSiteStack-rewrite",
+      },
+      "Type": "AWS::CloudFront::Function",
+    },
+    "jasonduffettnetclaracdnDefaultBehaviorViewerResponseFn85C9436E": {
+      "Properties": {
+        "AutoPublish": true,
+        "FunctionCode": "var CC = {"immutable":"public, max-age=31536000, immutable","revalidate":"public, max-age=0, must-revalidate","day":"public, max-age=86400"};
+var PAGE = /\.(html|xml|txt|json|webmanifest)$/;
+var FONT = /\.woff2$/;
+
+function handler(event) {
+  var req = event.request;
+  var res = event.response;
+  var uri = req.uri;
+  var value;
+
+  if (req.querystring && req.querystring.v) {
+    value = CC.immutable;
+  } else if (uri.lastIndexOf(".") < uri.lastIndexOf("/") || PAGE.test(uri)) {
+    value = CC.revalidate;
+  } else {
+    value = CC.day;
+  }
+
+  res.headers["cache-control"] = { value: value };
+  if (FONT.test(uri)) res.headers["content-type"] = { value: "font/woff2" };
+  return res;
+}",
+        "FunctionConfig": {
+          "Comment": "Response headers by kind of file",
+          "Runtime": "cloudfront-js-2.0",
+        },
+        "Name": "JasonDuffettNetClaraSiteStack-response-headers",
       },
       "Type": "AWS::CloudFront::Function",
     },

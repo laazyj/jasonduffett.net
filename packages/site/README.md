@@ -10,7 +10,7 @@ are Markdown, layouts are Nunjucks.
 | `content/`           | Posts grouped by section: `tech/`, `music/`, `misc/`, plus the standalone `about.md`, `privacy.md`, `index.njk`, `404.md`, `feed.njk`, `sitemap.njk`, `robots.njk`, `llms.njk`. |
 | `_data/`             | Site-wide data (`site.json`), per-section series titles, decorative ornaments.                                                                                                  |
 | `_includes/`         | Shared layouts and partials.                                                                                                                                                    |
-| `assets/`            | Images and static assets that Eleventy fingerprints / processes.                                                                                                                |
+| `assets/`            | Images, fonts and the stylesheet, copied to `/assets/`. Links to them get a `?v=<content hash>` at build time (see the root README).                                            |
 | `static/`            | Files copied through unchanged (favicons, IndexNow verification file).                                                                                                          |
 | `scripts/`           | Build-time helpers (e.g. open-graph card generation).                                                                                                                           |
 | `eleventy.config.js` | Eleventy configuration.                                                                                                                                                         |

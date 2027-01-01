@@ -32,25 +32,32 @@ import {
 } from "@composurecdk/cloudfront";
 import { outputs } from "@composurecdk/cloudformation";
 
+import { CONSENT_FUNCTION_CODE } from "./consent-endpoint.js";
+import { responseHeadersFunction } from "./response-headers-function.js";
+import { createResponseHeadersPolicy } from "./response-headers-policy.js";
 import {
   alertTopic,
   NOT_FOUND_ERROR_RESPONSES,
   routeAlarmActions,
   topicArnOutput,
 } from "./shared.js";
-import { HEALTH_CHECK_REGIONS } from "./system.js";
+import { ACCESS_LOGS, HEALTH_CHECK_REGIONS } from "./system.js";
 
 /**
  * Viewer-request CloudFront Function shared by every subsite. Unlike the apex
  * site there is no `www`→apex canonicalisation and no legacy redirect map —
- * each subdomain is brand new — so this only does the pretty-URL rewrite that
- * Eleventy's directory-style output needs (`/privacy/` → `/privacy/index.html`).
+ * each subdomain is brand new — so this only answers the consent endpoint
+ * (`consent-endpoint.ts`) and does the pretty-URL rewrite that Eleventy's
+ * directory-style output needs (`/privacy/` → `/privacy/index.html`).
  * `defaultRootObject` already covers the bare `/`.
  */
-const PRETTY_URL_FUNCTION_CODE = `
+export const SUBSITE_REQUEST_FUNCTION_CODE = `
+${CONSENT_FUNCTION_CODE}
+
 function handler(event) {
   var req = event.request;
   var uri = req.uri;
+  if (uri === CONSENT.path) return consentResponse(req);
   if (uri.endsWith("/")) {
     req.uri = uri + "index.html";
   } else if (uri.lastIndexOf(".") < uri.lastIndexOf("/")) {
@@ -152,26 +159,29 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
       usEast1Alerts: alertTopic(`${subdomain} us-east-1 alerts`, alertEmail),
       siteAlerts: alertTopic(`${subdomain} site alerts`, alertEmail),
 
-      bucket: createBucketBuilder().lifecycleRules([
-        { noncurrentVersionExpiration: Duration.days(30) },
-      ]),
+      bucket: createBucketBuilder()
+        .serverAccessLogs(ACCESS_LOGS)
+        .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
       cdn: createDistributionBuilder()
         .comment(subdomain)
         .domainNames([subdomain])
         .certificate(certificate)
         .defaultRootObject("index.html")
         .priceClass(PriceClass.PRICE_CLASS_100)
+        .accessLogs(ACCESS_LOGS)
         .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
         .defaultBehavior({
           viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
           functions: [
             {
               eventType: FunctionEventType.VIEWER_REQUEST,
               functionName: `${siteStack.stackName}-rewrite`,
-              code: FunctionCode.fromInline(PRETTY_URL_FUNCTION_CODE),
-              comment: "pretty-URL -> /index.html rewrite",
+              code: FunctionCode.fromInline(SUBSITE_REQUEST_FUNCTION_CODE),
+              comment: "consent endpoint + pretty-URL -> /index.html rewrite",
               recommendedAlarms: false,
             },
+            responseHeadersFunction(siteStack.stackName),
           ],
         })
         .errorResponses(NOT_FOUND_ERROR_RESPONSES)

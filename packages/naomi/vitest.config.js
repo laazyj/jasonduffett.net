@@ -25,7 +25,7 @@ export default defineConfig({
         lines: 0,
         "_data/matrix.js": { statements: 78, branches: 56, functions: 92, lines: 93 },
         "scripts/sheet-checks.mjs": { statements: 77, branches: 57, functions: 88, lines: 80 },
-        "scripts/sheet-file.mjs": { statements: 92, branches: 100, functions: 0, lines: 100 },
+        "scripts/sheet-file.mjs": { statements: 100, branches: 100, functions: 100, lines: 100 },
         "scripts/sheet-manifest.mjs": { statements: 35, branches: 16, functions: 50, lines: 33 },
       },
     },

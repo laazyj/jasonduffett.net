@@ -1,4 +1,4 @@
-// Shared helpers for the post-deploy scripts in this directory.
+// Shared helpers for the scripts in this directory.
 
 export const CANONICAL_HOST = "jasonduffett.net";
 

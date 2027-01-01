@@ -1,11 +1,14 @@
-import { type App, type Stack } from "aws-cdk-lib";
+import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { constraints } from "@composurecdk/cloudformation";
 
 import { buildApp, type SubsiteKey } from "../src/app.js";
+import { addCiOidc } from "../src/stacks/ci-oidc-stack.js";
+import { CACHE_CONTROL } from "../src/response-headers-function.js";
 import { HEALTH_CHECK_REGIONS } from "../src/system.js";
 
 const STACK_NAMES = [
@@ -32,6 +35,11 @@ const SUBSITES = [
   { key: "clara", name: "Clara", subdomain: "clara.jasonduffett.net" },
   { key: "naomi", name: "Naomi", subdomain: "naomi.jasonduffett.net" },
 ] as const satisfies readonly { key: SubsiteKey; name: string; subdomain: string }[];
+
+const SITE_STACK_NAMES = [
+  "JasonDuffettNetSiteStack",
+  ...SUBSITES.map(({ name }) => `JasonDuffettNet${name}SiteStack` as const),
+] as const;
 
 const stackTemplate = (app: App, name: (typeof STACK_NAMES)[number]) =>
   Template.fromStack(app.node.findChild(name) as Stack);
@@ -82,28 +90,136 @@ describe("app synthesis", () => {
   // refactors. (2) They also illustrate the kinds of checks worth writing
   // against composureCDK output beyond the synth snapshot.
 
-  describe("CI OIDC trust policy", () => {
-    it("scopes role assumption to main and PRs from this exact repo", () => {
-      stackTemplate(app, "JasonDuffettNetCiOidcStack").hasResourceProperties("AWS::IAM::Role", {
-        AssumeRolePolicyDocument: {
-          Statement: Match.arrayWith([
-            Match.objectLike({
-              Action: "sts:AssumeRoleWithWebIdentity",
-              Condition: {
-                StringEquals: {
-                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-                },
-                StringLike: {
-                  "token.actions.githubusercontent.com:sub": [
-                    "repo:laazyj/jasonduffett.net:ref:refs/heads/main",
-                    "repo:laazyj/jasonduffett.net:pull_request",
-                  ],
-                },
-              },
-            }),
-          ]),
+  describe("CI OIDC", () => {
+    // Exact matches on purpose: any widening of who may assume a CI role, or of
+    // what it may do, must fail here and be argued for in review, not just show
+    // up as a snapshot diff.
+    const GITHUB = "token.actions.githubusercontent.com";
+    const lookupRole = "arn:aws:iam::111111111111:role/cdk-hnb659fds-lookup-role-*";
+
+    let roles: Record<string, { Properties: Record<string, unknown> }>;
+    let providerRef: { Ref: string };
+
+    beforeAll(() => {
+      const template = stackTemplate(app, "JasonDuffettNetCiOidcStack");
+      const providers = Object.keys(template.findResources("Custom::AWSCDKOpenIdConnectProvider"));
+      expect(providers).toHaveLength(1);
+      providerRef = { Ref: providers[0] };
+      roles = template.findResources("AWS::IAM::Role") as typeof roles;
+    });
+
+    const roleNamed = (name: string) => {
+      const matches = Object.values(roles).filter((r) => r.Properties.RoleName === name);
+      expect(matches).toHaveLength(1);
+      return matches[0].Properties;
+    };
+
+    const trustFor = (subject: string) => ({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Action: "sts:AssumeRoleWithWebIdentity",
+          Effect: "Allow",
+          Principal: { Federated: providerRef },
+          Condition: {
+            StringEquals: { [`${GITHUB}:aud`]: "sts.amazonaws.com" },
+            StringLike: { [`${GITHUB}:sub`]: [subject] },
+          },
         },
-      });
+      ],
+    });
+
+    const assumeOnly = (policyName: string, resource: string | string[]) => [
+      {
+        PolicyName: policyName,
+        PolicyDocument: {
+          Version: "2012-10-17",
+          Statement: [{ Action: "sts:AssumeRole", Effect: "Allow", Resource: resource }],
+        },
+      },
+    ];
+
+    it("lets only the production environment assume the deploy role", () => {
+      const role = roleNamed("GitHubActionsDeployRole");
+      expect(role.AssumeRolePolicyDocument).toEqual(
+        trustFor("repo:laazyj/jasonduffett.net:environment:production"),
+      );
+      expect(role.Policies).toEqual(
+        assumeOnly("AssumeCdkBootstrapRoles", [
+          "arn:aws:iam::111111111111:role/cdk-hnb659fds-deploy-role-*",
+          "arn:aws:iam::111111111111:role/cdk-hnb659fds-file-publishing-role-*",
+          "arn:aws:iam::111111111111:role/cdk-hnb659fds-image-publishing-role-*",
+          lookupRole,
+        ]),
+      );
+      expect(role.ManagedPolicyArns).toBeUndefined();
+      expect(role.PermissionsBoundary).toBeUndefined();
+    });
+
+    it("gives pull requests only the read-only lookup role", () => {
+      const role = roleNamed("GitHubActionsDiffRole");
+      expect(role.AssumeRolePolicyDocument).toEqual(
+        trustFor("repo:laazyj/jasonduffett.net:pull_request"),
+      );
+      expect(role.Policies).toEqual(assumeOnly("AssumeCdkLookupRole", lookupRole));
+      expect(role.ManagedPolicyArns).toBeUndefined();
+    });
+
+    // Swept across every stack, so a federated role added anywhere in the app
+    // fails here rather than only showing up as a snapshot diff.
+    it("has no other role that GitHub can assume", () => {
+      const federated = STACK_NAMES.flatMap((name) =>
+        Object.values(stackTemplate(app, name).findResources("AWS::IAM::Role") as typeof roles)
+          .filter((r) =>
+            JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes("Federated"),
+          )
+          .map((r) => `${name}/${String(r.Properties.RoleName)}`),
+      );
+      expect(federated.sort()).toEqual([
+        "JasonDuffettNetCiOidcStack/GitHubActionsDeployRole",
+        "JasonDuffettNetCiOidcStack/GitHubActionsDiffRole",
+      ]);
+    });
+
+    it("attaches no separate IAM policies to the CI roles", () => {
+      const template = stackTemplate(app, "JasonDuffettNetCiOidcStack");
+      template.resourceCountIs("AWS::IAM::Policy", 0);
+      template.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
+    });
+
+    // Without an account in the env, the ARNs must still name this account
+    // (via `AWS::AccountId`), never fall back to a `*` account.
+    it("scopes the bootstrap-role ARNs to this account in an env-agnostic synth", () => {
+      const stack = new Stack(new App(), "EnvAgnosticCiOidc");
+      addCiOidc(stack, { githubOwner: "laazyj", githubRepo: "jasonduffett.net" });
+      const policies = Object.values(
+        Template.fromStack(stack).findResources("AWS::IAM::Role") as typeof roles,
+      ).flatMap((r) => (r.Properties.Policies ?? []) as { PolicyDocument: unknown }[]);
+      const rendered = JSON.stringify(policies);
+      expect(rendered).toContain("cdk-hnb659fds-lookup-role-*");
+      expect(rendered).toContain('{"Ref":"AWS::AccountId"}');
+      expect(rendered).not.toContain("arn:aws:iam::*");
+    });
+
+    // The pipeline's role must not redeploy its own trust policy, so the cdk
+    // `deploy` script (what deploy.yml runs) names every stack except this one.
+    it("leaves the CI stack out of the pipeline deploy", () => {
+      const pkg = JSON.parse(
+        readFileSync(resolve(import.meta.dirname, "..", "package.json"), "utf8"),
+      ) as { scripts: Record<string, string> };
+      const [cmd, verb, ...stacks] = pkg.scripts.deploy.split(/\s+/);
+      expect([cmd, verb]).toEqual(["cdk", "deploy"]);
+      expect(stacks.sort()).toEqual(
+        STACK_NAMES.filter((name) => name !== "JasonDuffettNetCiOidcStack").sort(),
+      );
+      // Every stack in the app is accounted for, so a new one can't be left out
+      // of the deploy without this test noticing.
+      expect(
+        app.node.children
+          .filter((c) => Stack.isStack(c))
+          .map((s) => s.node.id)
+          .sort(),
+      ).toEqual([...STACK_NAMES].sort());
     });
   });
 
@@ -141,6 +257,62 @@ describe("app synthesis", () => {
     });
   });
 
+  describe.each(SITE_STACK_NAMES)("%s response headers policy", (name) => {
+    // The viewer-response function sets Cache-Control on every other response
+    // but never runs on errors, so the 404 page's comes from this policy. A
+    // behavior takes one policy, so it also has to keep every header of the
+    // managed SECURITY_HEADERS policy it replaces (the snapshots pin values).
+    it("gives error pages a revalidating Cache-Control and keeps the security headers", () => {
+      stackTemplate(app, name).hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
+        ResponseHeadersPolicyConfig: Match.objectLike({
+          CustomHeadersConfig: {
+            Items: [{ Header: "Cache-Control", Value: CACHE_CONTROL.revalidate, Override: false }],
+          },
+          SecurityHeadersConfig: {
+            ContentTypeOptions: Match.anyValue(),
+            FrameOptions: Match.anyValue(),
+            ReferrerPolicy: Match.anyValue(),
+            StrictTransportSecurity: Match.anyValue(),
+            XSSProtection: Match.anyValue(),
+          },
+        }),
+      });
+    });
+
+    it("attaches the policy to the default behavior", () => {
+      const template = stackTemplate(app, name);
+      const [policyId] = Object.keys(
+        template.findResources("AWS::CloudFront::ResponseHeadersPolicy"),
+      );
+      template.hasResourceProperties("AWS::CloudFront::Distribution", {
+        DistributionConfig: Match.objectLike({
+          DefaultCacheBehavior: Match.objectLike({ ResponseHeadersPolicyId: { Ref: policyId } }),
+        }),
+      });
+    });
+  });
+
+  // Setting retention rules mustn't drop this default.
+  it.each(SITE_STACK_NAMES)("%s aborts incomplete multipart uploads on every bucket", (name) => {
+    const abort = { AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 } };
+    stackTemplate(app, name).allResourcesProperties("AWS::S3::Bucket", {
+      LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike(abort)]) },
+    });
+  });
+
+  // The logs hold IP addresses, and the sites' privacy pages say how long
+  // they're kept. The composureCDK default is two years.
+  it.each(SITE_STACK_NAMES)("%s deletes access logs after 90 days", (name) => {
+    const buckets = stackTemplate(app, name).findResources("AWS::S3::Bucket") as Record<
+      string,
+      { Properties: { LifecycleConfiguration?: { Rules: { ExpirationInDays?: number }[] } } }
+    >;
+    const days = Object.values(buckets)
+      .flatMap((b) => b.Properties.LifecycleConfiguration?.Rules ?? [])
+      .flatMap((rule) => rule.ExpirationInDays ?? []);
+    expect(days).toEqual([90, 90]); // S3 and CloudFront logs
+  });
+
   describe("subsite delegation", () => {
     it("gives every subsite a delegated child zone under the parent", () => {
       const dns = stackTemplate(app, "JasonDuffettNetDnsStack");
@@ -149,6 +321,27 @@ describe("app synthesis", () => {
       // to resolve without a manual name-server handoff.
       expect(Object.keys(dns.findResources("AWS::Route53::HostedZone")).length).toBe(
         1 + SUBSITES.length,
+      );
+    });
+  });
+
+  describe("cross-account delegation", () => {
+    // Exact on purpose: a wrong name server takes the subdomain offline, or
+    // hands it to whoever controls that server.
+    it("delegates institute.jasonduffett.net to its zone's four name servers", () => {
+      stackTemplate(app, "JasonDuffettNetDnsStack").hasResourceProperties(
+        "AWS::Route53::RecordSet",
+        {
+          Type: "NS",
+          Name: "institute.jasonduffett.net.",
+          HostedZoneId: { Ref: "HostedZone" },
+          ResourceRecords: [
+            "ns-1821.awsdns-35.co.uk.",
+            "ns-1412.awsdns-48.org.",
+            "ns-92.awsdns-11.com.",
+            "ns-870.awsdns-44.net.",
+          ],
+        },
       );
     });
   });

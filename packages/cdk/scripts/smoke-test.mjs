@@ -2,14 +2,23 @@
 // Post-deploy smoke test: verify the live site is healthy after a deploy.
 //
 // Probes (each with retry/backoff to absorb CloudFront invalidation):
-//   1. Homepage 200 + site title + matching <meta name="build-sha">
+//   1. Homepage 200 + site title + matching <meta name="build-sha">, and its
+//      stylesheet linked with ?v=<content hash> and served immutable
 //   2. RSS feed 200 + valid XML with at least one <item>/<entry>
 //   3. Sitemap 200 + valid XML with at least one <loc>
 //   4. Sample of sitemap URLs all return 200
-//   5. Unknown path returns 404 + custom 404 page body
+//   5. Unknown path returns 404 + custom 404 page body, with a revalidating
+//      Cache-Control and the security headers. The path is several segments
+//      deep, and the stylesheet the body links must load from there
 //   6. www -> apex 301 canonicalisation
-//   7. Each subsite's homepage 200 + title + matching <meta name="build-sha">
-//   8. Each subsite's unknown path returns 404 + custom 404 page body
+//   7. Each subsite's homepage: as 1
+//   8. Each subsite's unknown path returns 404 + custom 404 page body, as in 5
+//   9. Cache-Control: pages revalidate (apex and subsites), an unversioned
+//      file keeps a day, the same file with ?v= a year
+//  10. A web font the stylesheet loads is served as font/woff2 and, being
+//      linked with ?v=, cached a year
+//  11. The consent endpoint (apex and subsites) sets its cookie, and refuses a
+//      request without the custom header
 //
 // Env:
 //   BASE_URL          default https://jasonduffett.net
@@ -27,6 +36,8 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { CONSENT } from "../src/consent-endpoint.ts";
+import { CACHE_CONTROL, FONT_TYPE } from "../src/response-headers-function.ts";
 import {
   CANONICAL_HOST,
   fetchWithTimeout,
@@ -119,6 +130,33 @@ async function request(url, init = {}) {
   return fetchWithTimeout(url, { redirect: "manual", ...init });
 }
 
+// Exact match, so a doubled header ("a, b") fails rather than passing a
+// substring check.
+function expectHeader(res, name, expected, label) {
+  const value = res.headers.get(name);
+  expect(value === expected, `${label} ${name} is "${value}", expected "${expected}"`);
+}
+
+const expectCacheControl = (res, expected, label) =>
+  expectHeader(res, "Cache-Control", expected, label);
+
+// The 404 page never reaches the viewer-response function, so its headers all
+// come from the response headers policy: Cache-Control, and the security
+// headers (copied from the managed policy it replaced).
+const SECURITY_HEADER_NAMES = [
+  "strict-transport-security",
+  "x-content-type-options",
+  "x-frame-options",
+  "referrer-policy",
+  "x-xss-protection",
+];
+
+function expectNotFoundHeaders(res, label) {
+  expectCacheControl(res, CACHE_CONTROL.revalidate, label);
+  const missing = SECURITY_HEADER_NAMES.filter((name) => !res.headers.has(name));
+  expect(missing.length === 0, `${label} is missing ${missing.join(", ")}`);
+}
+
 function expect(cond, message) {
   if (!cond) throw new Error(message);
 }
@@ -130,6 +168,58 @@ function extractLocs(xml) {
   let m;
   while ((m = re.exec(xml)) !== null) out.push(m[1].trim());
   return out;
+}
+
+/**
+ * The page's stylesheet is linked with ?v=<content hash> (packages/asset-versions)
+ * and that URL is served immutable (src/response-headers-function.ts).
+ *
+ * @param {string} body @param {string} pageUrl @param {string} label
+ */
+async function expectVersionedStylesheet(body, pageUrl, label) {
+  const href = /<link rel="stylesheet" href="([^"]+)"/.exec(body)?.[1] ?? "";
+  expect(href.includes("?v="), `${label} stylesheet not linked with ?v= (href "${href}")`);
+  const res = await request(new URL(href, pageUrl).href, { method: "HEAD" });
+  expect(res.status === 200, `${label} stylesheet ${href} → ${res.status}`);
+  expectCacheControl(res, CACHE_CONTROL.immutable, `${label} stylesheet`);
+}
+
+/**
+ * Request an unknown path and check the custom 404 page comes back with its
+ * headers. CloudFront serves that page at the URL that was missed, so its links
+ * must not be relative to /404.html: from a deep path, "../assets/…" lands on
+ * another missing path. So probe a deep path and check the stylesheet the body
+ * links, resolved against it as a browser would, loads.
+ *
+ * @param {string} baseUrl @param {string} marker @param {string} label
+ */
+async function expectNotFoundPage(baseUrl, marker, label) {
+  const id = `__smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const url = `${baseUrl}/${id}/x/x`;
+  const res = await request(url, { redirect: "follow" });
+  expect(res.status === 404, `${label} expected 404, got ${res.status}`);
+  const body = await res.text();
+  expect(body.includes(marker), `${label} body missing marker "${marker}" — wrong page served?`);
+  expectNotFoundHeaders(res, label);
+  await expectVersionedStylesheet(body, url, label);
+}
+
+/** @param {string} baseUrl */
+async function expectConsentEndpoint(baseUrl) {
+  const url = `${baseUrl}${CONSENT.path}?v=denied`;
+  const res = await request(url, { headers: { [CONSENT.header]: "1" } });
+  expect(res.status === 204, `expected 204, got ${res.status}`);
+  expectCacheControl(res, CONSENT.cacheControl, CONSENT.path);
+  // As a set, since CloudFront may rewrite the spacing, order or case.
+  const parts = (cookie) => cookie.toLowerCase().split(/;\s*/).sort().join("; ");
+  const cookie = res.headers.get("Set-Cookie") ?? "";
+  expect(
+    parts(cookie) === parts(`${CONSENT.cookie}=denied; ${CONSENT.attributes}`),
+    `unexpected Set-Cookie "${cookie}"`,
+  );
+  const forged = await request(url);
+  expect(forged.status === 400, `without ${CONSENT.header}: expected 400, got ${forged.status}`);
+  expect(!forged.headers.has("Set-Cookie"), `without ${CONSENT.header}: still set a cookie`);
 }
 
 /** @template T @param {T[]} items @param {number} n */
@@ -154,6 +244,7 @@ await step("homepage 200 + title" + (EXPECTED_SHA ? " + build-sha" : ""), async 
     expect(res.status === 200, `expected 200, got ${res.status}`);
     const ct = res.headers.get("content-type") ?? "";
     expect(ct.includes("text/html"), `expected text/html content-type, got "${ct}"`);
+    expectCacheControl(res, CACHE_CONTROL.revalidate, "homepage");
     const body = await res.text();
     expect(body.includes(SITE_TITLE), `homepage missing site title "${SITE_TITLE}"`);
     if (EXPECTED_SHA) {
@@ -163,6 +254,7 @@ await step("homepage 200 + title" + (EXPECTED_SHA ? " + build-sha" : ""), async 
         `homepage build-sha mismatch (looking for ${tag}); cache may still be propagating`,
       );
     }
+    await expectVersionedStylesheet(body, `${BASE_URL}/`, "homepage");
   });
 });
 
@@ -211,15 +303,8 @@ await step(
 );
 
 // -------- 5. 404 path serves custom 404 page --------
-await step("unknown path → 404 + custom 404 body", async () => {
-  const probePath = `/__smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const res = await request(`${BASE_URL}${probePath}`, { redirect: "follow" });
-  expect(res.status === 404, `expected 404, got ${res.status}`);
-  const body = await res.text();
-  expect(
-    body.includes(NOT_FOUND_MARKER),
-    `404 body missing marker "${NOT_FOUND_MARKER}" — wrong page served?`,
-  );
+await step("deep unknown path → 404 + custom 404 body + stylesheet", async () => {
+  await expectNotFoundPage(BASE_URL, NOT_FOUND_MARKER, "404");
 });
 
 // -------- 6. www → apex canonicalisation --------
@@ -236,7 +321,39 @@ if (checkWww) {
   console.log(`  - www → apex skipped (BASE_URL host ${apex} != ${CANONICAL_HOST})`);
 }
 
-// -------- 7/8. Subsites (clara., naomi.) --------
+// -------- 9. Cache-Control on files (set by the viewer-response function) --------
+// The function decides by the ?v= query alone, so any file shows both cases.
+await step("cache-control: unversioned file a day, ?v= a year", async () => {
+  for (const [path, expected] of [
+    ["/favicon.ico", CACHE_CONTROL.day],
+    ["/favicon.ico?v=smoke", CACHE_CONTROL.immutable],
+  ]) {
+    const res = await request(`${BASE_URL}${path}`, { method: "HEAD" });
+    expect(res.status === 200, `${path} → ${res.status}`);
+    expectCacheControl(res, expected, path);
+  }
+});
+
+// -------- 10. Web fonts as font/woff2 (set by the viewer-response function) --------
+await step("web font served as font/woff2", async () => {
+  const cssUrl = `${BASE_URL}/assets/styles.css`;
+  const css = await (await request(cssUrl)).text();
+  const font = /url\(["']?([^"')]+\.woff2[^"')]*)["']?\)/.exec(css)?.[1];
+  expect(font !== undefined, "styles.css loads no .woff2 font");
+  const res = await request(new URL(font, cssUrl).href, { method: "HEAD" });
+  expect(res.status === 200, `${font} → ${res.status}`);
+  expectHeader(res, "Content-Type", FONT_TYPE, font);
+  // The stylesheet links its fonts with ?v=, so they're cached a year.
+  expectCacheControl(res, CACHE_CONTROL.immutable, font);
+});
+
+// -------- 11. Consent endpoint (the viewer-request function) --------
+// Retried, as an updated function may still be rolling out to the edge.
+await step("consent endpoint sets its cookie", () =>
+  withRetry("consent endpoint", () => expectConsentEndpoint(BASE_URL)),
+);
+
+// -------- 7/8/11. Subsites (clara., naomi.) --------
 // One subsite's probes are independent of another's — different origins,
 // different distributions — and each homepage probe can spend up to
 // SMOKE_RETRIES × SMOKE_RETRY_MS waiting out an invalidation. Run the subsites
@@ -254,6 +371,7 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
         expect(res.status === 200, `expected 200, got ${res.status}`);
         const ct = res.headers.get("content-type") ?? "";
         expect(ct.includes("text/html"), `expected text/html content-type, got "${ct}"`);
+        expectCacheControl(res, CACHE_CONTROL.revalidate, `${key} homepage`);
         const body = await res.text();
         expect(body.includes(title), `${key} homepage missing site title "${title}"`);
         if (EXPECTED_SHA) {
@@ -263,23 +381,23 @@ const probeSubsite = async ({ key, baseUrl, title, notFoundMarker }) => {
             `${key} homepage build-sha mismatch (looking for ${tag}); cache may still be propagating`,
           );
         }
+        await expectVersionedStylesheet(body, `${baseUrl}/`, `${key} homepage`);
       });
     },
     log,
   );
 
   await step(
-    `${key} unknown path → 404 + custom 404 body`,
+    `${key} deep unknown path → 404 + custom 404 body + stylesheet`,
     async () => {
-      const probePath = `/__smoke-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      const res = await request(`${baseUrl}${probePath}`, { redirect: "follow" });
-      expect(res.status === 404, `expected 404, got ${res.status}`);
-      const body = await res.text();
-      expect(
-        body.includes(notFoundMarker),
-        `${key} 404 body missing marker "${notFoundMarker}" — wrong page served?`,
-      );
+      await expectNotFoundPage(baseUrl, notFoundMarker, `${key} 404`);
     },
+    log,
+  );
+
+  await step(
+    `${key} consent endpoint sets its cookie`,
+    () => withRetry(`${key} consent endpoint`, () => expectConsentEndpoint(baseUrl)),
     log,
   );
 

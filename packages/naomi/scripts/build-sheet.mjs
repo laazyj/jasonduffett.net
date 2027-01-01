@@ -28,12 +28,12 @@
   Exit 0 on success, 1 on any failure. This writes an artefact we distribute,
   so every check here is fatal rather than a warning.
 */
-import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 
+import { resolveChrome, runHeadless } from "./chrome.mjs";
 import {
   builtAssetsDir,
   builtSheetPage,
@@ -55,81 +55,6 @@ const die = (msg) => {
   process.exit(1);
 };
 
-/* ---- finding Chrome ------------------------------------------------- */
-
-/*
-  The one thing about this script's environment that can be missing, so it
-  gets a real error rather than ENOENT from a spawn. Tell the two mistakes
-  apart: an unset CHROME_PATH is "you have no Chrome", a set-but-wrong one is
-  "the path you gave me is not it", and those want different fixes.
-*/
-const ON_PATH = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
-
-// Only macOS hides Chrome somewhere PATH will not find it; everywhere else
-// ON_PATH is the answer.
-const APP_BUNDLES =
-  process.platform === "darwin"
-    ? [
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-      ]
-    : [];
-
-// Existing and executable is not the same as being Chrome — a stale
-// CHROME_PATH pointing at any binary would otherwise fail much later, as an
-// empty PDF. Ask for a version string and insist it looks like one.
-function chromeVersion(bin) {
-  const probe = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 15_000 });
-  if (probe.error || probe.status !== 0) return null;
-  return /\b(chrome|chromium)\b.*?\b(\d+)\./i.test(probe.stdout ?? "") ? probe.stdout.trim() : null;
-}
-
-function resolveChrome() {
-  const explicit = process.env.CHROME_PATH;
-  if (explicit) {
-    const version = chromeVersion(explicit);
-    if (version) return { bin: explicit, version };
-    die(
-      `CHROME_PATH is set to ${explicit}, which is not a working Chrome.
-
-` +
-        `It was asked for --version and did not answer like one. Correct it, or
-` +
-        `unset CHROME_PATH to fall back to the usual locations.`,
-    );
-  }
-
-  for (const bin of [...ON_PATH, ...APP_BUNDLES]) {
-    const version = chromeVersion(bin);
-    if (version) return { bin, version };
-  }
-
-  die(
-    `no usable Chrome found.
-
-` +
-      `Looked for (${process.platform}):
-` +
-      `  $CHROME_PATH (not set)
-` +
-      `  ${ON_PATH.join(", ")} (not on PATH)
-` +
-      APP_BUNDLES.map(
-        (p) => `  ${p} (not found)
-`,
-      ).join("") +
-      `
-` +
-      `The sheet is rendered by the Chrome you already have — nothing is bundled.
-` +
-      `Fix by one of:
-` +
-      `  - install Google Chrome           https://google.com/chrome
-` +
-      `  - point at an existing install    CHROME_PATH=/path/to/chrome npm run naomi:pdf`,
-  );
-}
-
 /* ---- rendering ------------------------------------------------------- */
 
 const outDir = fileURLToPath(sheetDir);
@@ -139,7 +64,7 @@ if (!statSync(source, { throwIfNoEntry: false })) {
   die(`${source} is missing — run the build first (npx nx run @jasonduffett-net/naomi:build).`);
 }
 
-const { bin, version } = resolveChrome();
+const { bin, version } = resolveChrome(die);
 const target = join(outDir, sheetFilename);
 
 /*
@@ -155,23 +80,14 @@ mkdirSync(outDir, { recursive: true });
 // render that was killed between writing and renaming would be published.
 rmSync(scratch, { force: true });
 
-const flags = [
-  "--headless",
-  "--disable-gpu",
-  "--no-pdf-header-footer",
-  `--print-to-pdf=${scratch}`,
-  pathToFileURL(source).href,
-];
-
-// Chrome's sandbox cannot start as root, which is how it tends to be run
-// inside a container. Narrowed to that case rather than passed always: on a
-// normal machine the sandbox should stay on.
-if (process.getuid?.() === 0) flags.unshift("--no-sandbox");
-
 try {
-  execFileSync(bin, flags, { stdio: ["ignore", "ignore", "pipe"], timeout: 120_000 });
+  runHeadless(bin, [
+    "--no-pdf-header-footer",
+    `--print-to-pdf=${scratch}`,
+    pathToFileURL(source).href,
+  ]);
 } catch (err) {
-  die(`Chrome failed to render the sheet.\n\n${err.stderr?.toString().trim() ?? err.message}`);
+  die(`Chrome failed to render the sheet.\n\n${err.message}`);
 }
 
 /* ---- is it the sheet, or just a file? -------------------------------- */

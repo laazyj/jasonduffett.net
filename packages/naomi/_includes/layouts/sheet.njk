@@ -2,11 +2,11 @@
 <html lang="{{ site.language }}">
 <head>
   {#
-    Not partials/head.njk. That head is built for the hosted pages — Google
-    Fonts over the network, analytics, the consent banner's hooks, canonical
-    and Open Graph tags. The sheet is a render target: it must not reach the
-    network (a silent fallback to Georgia would produce a plausible-looking,
-    wrong PDF), and it has no reader to consent to anything.
+    Not partials/head.njk. That head is built for the hosted pages —
+    analytics, the consent banner's hooks, canonical and Open Graph tags.
+    The sheet is a render target: it must not reach the network (a silent
+    fallback to Georgia would produce a plausible-looking, wrong PDF), and it
+    has no reader to consent to anything.
 
     The title is load-bearing beyond the tab: Chrome writes it into the PDF's
     Title metadata, which is what a reader sees in a viewer's title bar and

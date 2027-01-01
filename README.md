@@ -29,6 +29,15 @@ Security issues: see [`SECURITY.md`](SECURITY.md).
 - `packages/naomi` — Eleventy subsite at [naomi.jasonduffett.net](https://naomi.jasonduffett.net),
   the Native AI Operational Maturity Index. See
   [`packages/naomi/README.md`](packages/naomi/README.md).
+- `packages/asset-versions` — Eleventy plugin the three sites share: copies
+  `assets/` and `static/` into the build, content-versions every link to
+  them, and adds the `rel` filter for page-relative links. See
+  [Asset versioning](#asset-versioning).
+- `packages/consent` — Eleventy plugin the three sites share: the cookie consent
+  script and the Google Analytics loader it gates. The choice is kept in a cookie
+  set by the `/consent` endpoint in
+  [`packages/cdk/src/consent-endpoint.ts`](packages/cdk/src/consent-endpoint.ts).
+  Locally there's no `/consent`, so the choice stays in `localStorage`.
 
 ## Site — develop locally
 
@@ -73,8 +82,10 @@ CDK (`cdk:*`) — each runs build + site build first via Nx's task graph:
 
 - `npm run cdk:synth` — render CloudFormation for all stacks.
 - `npm run cdk:diff` — preview changes for all stacks.
-- `npm run cdk:deploy` — deploy **all** stacks. Default for simplicity; review the
-  per-stack snapshot diffs under `packages/cdk/test/__snapshots__/` first.
+- `npm run cdk:deploy` — deploy every application stack (not
+  `JasonDuffettNetCiOidcStack`, which is deployed by hand; see
+  [CI bootstrap](#ci-bootstrap-one-time)). Review the per-stack snapshot diffs under
+  `packages/cdk/test/__snapshots__/` first.
 - `npm run cdk:deploy:stack -- <StackName>` — escape hatch for a single stack
   (e.g. `npm run cdk:deploy:stack -- JasonDuffettNetDnsStack`).
 - `npm run cdk:test` — run cdk unit + snapshot tests.
@@ -101,13 +112,15 @@ CDK (`cdk:*`) — each runs build + site build first via Nx's task graph:
 The CDK app is a single top-level `compose()` routed across five CloudFormation stacks:
 
 - **`JasonDuffettNetDnsStack`** (`eu-west-2`) — Route 53 hosted zone + all DNS records
-  (A, CNAME, MX, TXT). Route 53 is a global service; the region choice is cosmetic.
+  (A, CNAME, MX, NS, TXT). Route 53 is a global service; the region choice is cosmetic.
 - **`JasonDuffettNetCertStack`** (`us-east-1`) — ACM certificate for apex + www, DNS-validated
   against the hosted zone. `us-east-1` is an AWS requirement for certificates attached to
   CloudFront.
 - **`JasonDuffettNetSiteStack`** (`eu-west-2`) — S3 bucket, CloudFront distribution,
-  CloudFront Function (`www`→apex + old-URL 301s), bucket deployment of the Eleventy
-  output, apex/www alias records, and an SNS topic collecting site-region alarm
+  CloudFront Functions (`www`→apex + old-URL 301s; `Cache-Control` by kind of file
+  and `font/woff2` for web fonts), a response headers policy (security headers;
+  `Cache-Control` for the 404 page), bucket deployment of the Eleventy output,
+  apex/www alias records, and an SNS topic collecting site-region alarm
   notifications.
 - **`JasonDuffettNetUsEast1AlertsStack`** (`us-east-1`) — SNS topic shared by every
   us-east-1 alarm (cert + CloudFront). Standalone with no downstream deps so any
@@ -142,7 +155,7 @@ from these references, so no `addDependency` calls are needed.
 ### One-off scripts
 
 ```sh
-npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, 404, www→apex)
+npm run site:smoke              # post-deploy smoke (homepage, feed, sitemap, sample, deep-path 404 headers + stylesheet, www→apex, Cache-Control, font MIME type)
 npm run site:check-redirects    # validate live 301s match redirects.json
 npm run indexnow:ping           # notify search engines of fresh content
 ```
@@ -179,6 +192,49 @@ npx nx affected -t build test lint       # only projects touched since main
 npx nx graph                             # open the task/dependency graph
 ```
 
+### Off-site requests
+
+```sh
+npm run site:offsite-requests   # build the sites, then list every request they make to another host
+```
+
+Anything a page fetches from another host on load (an image, a script, an
+iframe, a stylesheet, a preconnect) shows that host the reader's IP address,
+whatever they chose in the cookie banner. That's sometimes worth it, a video
+thumbnail say, but it should be a decision. So the `pr` workflow builds the
+PR and its base branch, compares them with
+[`scripts/offsite-requests.mjs`](packages/cdk/scripts/offsite-requests.mjs)
+(`--base <checkout>`), and keeps one comment on the PR listing what it adds,
+what it removes and what was already there. It's a warning only and never
+fails the build. It reads the built HTML and CSS, so a request a script makes
+at run time, such as the consent-gated analytics tag, isn't counted.
+
+## Asset versioning
+
+Each site links its local files by plain path (`{{ '/assets/styles.css' | rel }}`).
+The `rel` filter makes the path relative to the page, so a built site renders
+under any URL prefix; the 404 page, which CloudFront serves at whatever URL was
+missed, links root-absolute instead. The build appends `?v=<content hash>`,
+the first 10 hex characters of the file's sha256, to every reference that
+names a file in `assets/` or `static/`: `src="…"` and `href="…"` in pages,
+`url()` anywhere in a page (such as a `style` attribute), and `url()` in the
+stylesheets themselves. A stylesheet is hashed
+after its own `url()`s are versioned, so a changed font changes the stylesheet's
+URL too. The URL changes only when the file does, so the viewer-response
+CloudFront Function in
+[`packages/cdk/src/response-headers-function.ts`](packages/cdk/src/response-headers-function.ts)
+marks every `?v=` response `public, max-age=31536000, immutable`, and a new page
+never pairs with an old stylesheet.
+
+Pages, external URLs and anything with a query or fragment are left alone, as
+are the generated Open Graph cards (`/og/*.png`, written after the build and
+linked by absolute URL) and the paths inside `site.webmanifest`. The plugin is
+[`packages/asset-versions`](packages/asset-versions/index.js), which each site
+registers in place of its passthrough copies. It finds stylesheets when the
+config loads, so a `.css` file added under `--watch` needs a restart. The
+post-deploy smoke test checks each homepage's stylesheet is linked with `?v=`
+and served immutable.
+
 ## Deploying
 
 Pushes to `main` deploy automatically — see [Continuous deployment](#continuous-deployment)
@@ -196,7 +252,7 @@ export GA_MEASUREMENT_ID=G-XXXXXXXXXX
 npm run site:build   # build site content
 npm run cdk:synth    # render CloudFormation
 npm run cdk:diff     # preview changes
-npm run cdk:deploy   # apply (all stacks)
+npm run cdk:deploy   # apply (application stacks)
 ```
 
 After the first deploy, AWS sends one confirmation email per topic (us-east-1 and
@@ -235,30 +291,42 @@ npx cdk bootstrap aws://$ACCOUNT/us-east-1   # Cert stack (CloudFront requiremen
 `main` auto-deploys via GitHub Actions:
 
 - **`.github/workflows/pr.yml`** — runs on every PR: lint, format, build, test, plus
-  `cdk diff` posted as a comment so infra changes are visible at review time.
+  `cdk diff` posted as a comment so infra changes are visible at review time. The
+  diff builds the sites with the base commit's SHA in their `build-sha` tag, so a PR
+  that doesn't change a site shows no change to its stack (as long as that base
+  commit is what's deployed).
 - **`.github/workflows/deploy.yml`** — runs on push to `main`: full verify, fresh
   `site:build` (with `GITHUB_SHA` baked into a `<meta name="build-sha">` tag),
-  `cdk deploy --all`, post-deploy smoke test (`packages/cdk/scripts/smoke-test.mjs`),
+  `cdk deploy` of the application stacks, post-deploy smoke test (`packages/cdk/scripts/smoke-test.mjs`),
   redirect compatibility check, and IndexNow ping. A failure on any step fails the
   workflow; GitHub emails the repo owner by default.
 
 Both workflows authenticate to AWS via OpenID Connect — there are no long-lived AWS
-keys in GitHub. The OIDC provider and the deploy role are managed as a CDK stack
-(`JasonDuffettNetCiOidcStack`) so the trust policy lives in source control.
+keys in GitHub. The OIDC provider and the CI roles are managed as a CDK stack
+(`JasonDuffettNetCiOidcStack`) so the trust policies live in source control.
 
 ### CI bootstrap (one-time)
 
-After the standard `cdk bootstrap` in [First-time setup](#first-time-setup), deploy the
-OIDC stack locally:
+After the standard `cdk bootstrap` in [First-time setup](#first-time-setup), create the
+`production` environment in GitHub (Settings → Environments → New environment), with
+deployment branches limited to `main`. Add no required reviewers, or every push to `main`
+waits for approval. Do this **before** deploying the OIDC stack: the deploy role trusts any
+job that names this environment, and GitHub creates an unprotected one the first time a
+workflow names it.
+
+Then deploy the OIDC stack locally:
 
 ```sh
 ALERT_EMAIL=you@example.com npm run cdk:deploy:stack -- JasonDuffettNetCiOidcStack
 ```
 
-The stack outputs `GitHubActionsDeployRoleArn`. Configure GitHub:
+The stack outputs `GitHubActionsDeployRoleArn` and `GitHubActionsDiffRoleArn`. CI never
+deploys this stack (it holds CI's own trust policy), so rerun the command above by hand
+whenever `packages/cdk/src/stacks/ci-oidc-stack.ts` changes. Configure GitHub:
 
 - **Repository secrets** (Settings → Secrets and variables → Actions → Secrets):
-  - `AWS_DEPLOY_ROLE_ARN` — the role ARN from the stack output.
+  - `AWS_DEPLOY_ROLE_ARN` — the `GitHubActionsDeployRoleArn` stack output.
+  - `AWS_DIFF_ROLE_ARN` — the `GitHubActionsDiffRoleArn` stack output.
   - `ALERT_EMAIL` — same address used for the alarm topics.
   - `INDEXNOW_KEY` — the IndexNow key (matches `packages/site/static/<key>.txt`).
 - **Repository variables** (same page → Variables tab):
@@ -268,9 +336,23 @@ The stack outputs `GitHubActionsDeployRoleArn`. Configure GitHub:
 - **Branch protection on `main`** (Settings → Branches): require a pull request before
   merging and require the `verify` status check to pass.
 
-The deploy role's trust policy is restricted to `repo:laazyj/jasonduffett.net:*` — forks
-run workflows under their own OIDC namespace and cannot assume the role, so making the
-repository public does not expand who can deploy.
+There are two roles, one per trust level, and each trusts one exact subject claim:
+
+- `GitHubActionsDeployRole` trusts only `repo:laazyj/jasonduffett.net:environment:production`
+  and may assume CDK's deploy, publishing and lookup roles. Only `deploy.yml` uses it.
+  Trusting the environment rather than the `main` branch keeps out other workflows that run
+  on `main` and can mint a token, such as `claude.yml` (issue and comment events run on the
+  default branch).
+- `GitHubActionsDiffRole` trusts only `repo:laazyj/jasonduffett.net:pull_request` and may
+  assume only CDK's read-only lookup role. `pr.yml` uses it, with a template-only diff (a
+  change-set diff needs the deploy role).
+
+PR jobs run unreviewed code: the PR's own copy of `pr.yml` (so the author gate on
+`cdk-diff` is not a boundary), its build, and its dependencies' install scripts. So never
+give the PR subject anything that can write. Other repositories mint tokens under their
+own subject, and GitHub gives fork PRs no OIDC token, so making the repository public
+does not expand who can deploy. `packages/cdk/test/app.test.ts` pins both policies
+exactly.
 
 ## Domain delegation
 
@@ -346,6 +428,5 @@ its prose and all images — plus the hand-drawn profile sketch used as the apex
 hero, is © 2025–2026 Clara Dineen-Duffett, all rights reserved. See
 [`LICENSE-clara.md`](LICENSE-clara.md).
 
-Vendored fonts keep their own SIL Open Font License 1.1 terms, recorded beside
-the files: [`packages/site/scripts/fonts/`](packages/site/scripts/fonts/README.md)
-and [`packages/naomi/assets/fonts/`](packages/naomi/assets/fonts/README.md).
+Vendored fonts keep their own SIL Open Font License 1.1 terms, recorded in an
+`OFL.txt` and a README beside the files in each package's `fonts/` directory.

@@ -6,7 +6,7 @@ import { describe, expect, it, afterAll, beforeAll } from "vitest";
 
 import matrix from "../_data/matrix.js";
 import site from "../_data/site.json" with { type: "json" };
-import { builtSheetPage, sheetDir, sheetFilename } from "../scripts/sheet-file.mjs";
+import { builtSheetPage, readable, sheetDir, sheetFilename } from "../scripts/sheet-file.mjs";
 import { fontFaults, openPdf, pageFaults, sizeFaults } from "../scripts/sheet-checks.mjs";
 import { contentDigest, readManifest, sha256 } from "../scripts/sheet-manifest.mjs";
 
@@ -85,6 +85,10 @@ it.runIf(required)("ships a sheet for the current version", () => {
     current,
     `no sheet at ${currentPath} — run \`npm run naomi:pdf\` and commit the result`,
   ).toBe(true);
+});
+
+it("states a sheet's size in whole kilobytes", () => {
+  expect(readable(300_000)).toBe("293 KB");
 });
 
 /* ---- everything we still hand out ------------------------------------ */

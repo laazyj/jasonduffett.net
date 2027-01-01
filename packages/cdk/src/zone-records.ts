@@ -1,10 +1,13 @@
-import { A, CNAME, MX, type RecordSpec, TXT } from "@composurecdk/route53/zone";
+import { Duration } from "aws-cdk-lib";
+
+import { A, CNAME, MX, NS, type RecordSpec, TXT } from "@composurecdk/route53/zone";
 
 /**
  * Canonical record list for the zone. The records are subdomain prefixes
- * pointing at external services (mail provider, DKIM, verification tokens),
- * so none of them reference the apex domain itself — apex/`www` ALIAS
- * records to the CloudFront distribution are added in `system.ts`.
+ * pointing at external services (mail provider, DKIM, verification tokens,
+ * a zone in another AWS account), so none of them reference the apex domain
+ * itself — apex/`www` ALIAS records to the CloudFront distribution are added
+ * in `system.ts`.
  *
  * Exported so tests can exercise zone composition without instantiating the
  * full multi-stack system (which requires a site-content directory for the
@@ -38,4 +41,20 @@ export const ZONE_RECORDS: readonly RecordSpec[] = [
   TXT("_atproto", "did=did:plc:yevvsqyzhqe5mj7qbtrlnitu"),
   TXT("_dmarc", "v=DMARC1; p=none;"),
   TXT("dzc.nuget", "K2G6Wa8y"),
+
+  // Delegates institute.jasonduffett.net to its own zone in another AWS account
+  // (laazyj/institute-of-higher-tasting, stack InstituteOfHigherTastingDns). The
+  // values are that stack's `NameServers` output: if its zone is ever recreated
+  // they must be updated here. The TTL is below the library's 24h default so that
+  // such a change takes effect quickly.
+  NS(
+    "institute",
+    [
+      "ns-1821.awsdns-35.co.uk.",
+      "ns-1412.awsdns-48.org.",
+      "ns-92.awsdns-11.com.",
+      "ns-870.awsdns-44.net.",
+    ],
+    { ttl: Duration.minutes(30) },
+  ),
 ];

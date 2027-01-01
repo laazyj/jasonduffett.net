@@ -4,6 +4,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import rssPlugin from "@11ty/eleventy-plugin-rss";
 import syntaxHighlight from "@11ty/eleventy-plugin-syntaxhighlight";
+import assetVersions from "@jasonduffett-net/asset-versions";
+import consent from "@jasonduffett-net/consent";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -54,8 +56,11 @@ export default function (eleventyConfig) {
     md.enable(["replacements", "smartquotes"]);
   });
 
-  eleventyConfig.addPassthroughCopy({ assets: "assets" });
-  eleventyConfig.addPassthroughCopy({ static: "/" });
+  // Copies assets/ and static/ and versions links to them: README "Asset versioning".
+  eleventyConfig.addPlugin(assetVersions, { passthrough: { assets: "/assets/", static: "/" } });
+
+  // The consent banner's script and the analytics loader it gates.
+  eleventyConfig.addPlugin(consent);
 
   eleventyConfig.addGlobalData("currentYear", () => new Date().getFullYear());
   eleventyConfig.addGlobalData("categories", CATEGORIES);
@@ -76,18 +81,6 @@ export default function (eleventyConfig) {
   eleventyConfig.addShortcode("inlineFile", (relPath) =>
     fs.readFileSync(path.join(__dirname, relPath), "utf8"),
   );
-
-  // Convert a root-absolute path ("/assets/x.css") into a path relative to
-  // the current page. Lets the site render under any URL prefix — including
-  // raw.githack preview links — without a build-time pathPrefix flag.
-  eleventyConfig.addFilter("rel", function (target) {
-    if (typeof target !== "string" || !target.startsWith("/")) return target;
-    const pageUrl =
-      (this.page && this.page.url) || (this.ctx && this.ctx.page && this.ctx.page.url) || "/";
-    const depth = pageUrl.split("/").filter(Boolean).length;
-    const prefix = depth === 0 ? "./" : "../".repeat(depth);
-    return prefix + target.replace(/^\//, "");
-  });
 
   const toDate = (date) => (date instanceof Date ? date : new Date(date));
 

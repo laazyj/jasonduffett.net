@@ -1,0 +1,8 @@
+{
+  "name": "@jasonduffett-net/consent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Eleventy plugin shared by the sites: the cookie consent script and the Google Analytics loader it gates.",
+  "type": "module",
+  "exports": "./index.js"
+}

@@ -32,7 +32,9 @@
     "@11ty/eleventy": "^3.1.8",
     "@11ty/eleventy-plugin-rss": "^3.1.0",
     "@11ty/eleventy-plugin-syntaxhighlight": "^5.0.0",
+    "@jasonduffett-net/asset-versions": "*",
+    "@jasonduffett-net/consent": "*",
     "@resvg/resvg-js": "^2.6.2",
-    "satori": "^0.63.2"
+    "satori": "^0.67.1"
   }
 }

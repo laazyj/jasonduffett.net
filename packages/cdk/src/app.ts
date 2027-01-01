@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { templateTextPolicy } from "@composurecdk/cloudformation";
-import { at, compose, ref } from "@composurecdk/core";
+import { BUILD_SCOPE, at, compose, ref } from "@composurecdk/core";
 import { createNsRecordBuilder, type HostedZoneBuilderResult } from "@composurecdk/route53";
 import { topicPolicyConflictPolicy } from "@composurecdk/sns";
 
@@ -222,17 +222,23 @@ export function buildApp({
       ...perSubsite("Delegation", (key) => ["jduffett", key]),
     },
   )
-    .withStacks(perSubsite("Delegation", () => dnsStack))
+    // The apex and subsites route their own components to stacks.
+    .withStacks({
+      jduffett: BUILD_SCOPE,
+      ...perSubsite("", () => BUILD_SCOPE),
+      ...perSubsite("Delegation", () => dnsStack),
+    })
     .build(app, CONFIG.domain);
 
   // -- CI Support -- //
 
-  // Standalone bootstrap stack for the CI deploy role. Has no edges to the
-  // application stacks: deploying the rest of the app should never require
-  // touching the IAM role that powers CI itself.
+  // Standalone bootstrap stack for the CI roles. Has no edges to the
+  // application stacks, and is deployed only from a workstation: it holds CI's
+  // own trust policy, so the pipeline leaves it out (see the cdk `deploy`
+  // script and its test).
   const ciOidcStack = new Stack(app, "JasonDuffettNetCiOidcStack", {
     ...stackProps(CONFIG.primaryRegion),
-    description: `GitHub Actions OIDC provider + deploy role for ${CONFIG.githubOwner}/${CONFIG.githubRepo}.`,
+    description: `GitHub Actions OIDC provider + deploy and diff roles for ${CONFIG.githubOwner}/${CONFIG.githubRepo}.`,
   });
   addCiOidc(ciOidcStack, {
     githubOwner: CONFIG.githubOwner,

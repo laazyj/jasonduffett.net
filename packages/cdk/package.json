@@ -14,11 +14,12 @@
     "test:watch": "vitest",
     "cdk": "cdk",
     "synth": "cdk synth",
-    "deploy": "cdk deploy --all",
+    "deploy": "cdk deploy JasonDuffettNetDnsStack JasonDuffettNetUsEast1AlertsStack JasonDuffettNetCertStack JasonDuffettNetSiteStack JasonDuffettNetCdnAlarmsStack JasonDuffettNetClaraUsEast1AlertsStack JasonDuffettNetClaraCertStack JasonDuffettNetClaraSiteStack JasonDuffettNetClaraCdnAlarmsStack JasonDuffettNetNaomiUsEast1AlertsStack JasonDuffettNetNaomiCertStack JasonDuffettNetNaomiSiteStack JasonDuffettNetNaomiCdnAlarmsStack",
     "deploy:stack": "cdk deploy",
     "diff": "cdk diff",
     "check:redirects": "node scripts/check-redirects.mjs",
     "indexnow:ping": "node scripts/indexnow-ping.mjs",
+    "offsite-requests": "node scripts/offsite-requests.mjs",
     "smoke": "node scripts/smoke-test.mjs"
   },
   "nx": {
@@ -28,6 +29,11 @@
       "@jasonduffett-net/naomi"
     ],
     "targets": {
+      "offsite-requests": {
+        "dependsOn": [
+          "^build"
+        ]
+      },
       "synth": {
         "dependsOn": [
           "build",
@@ -75,23 +81,24 @@
     }
   },
   "dependencies": {
-    "@composurecdk/acm": "^0.15.0",
-    "@composurecdk/budgets": "^0.15.0",
-    "@composurecdk/cloudformation": "^0.15.0",
-    "@composurecdk/cloudfront": "^0.15.0",
-    "@composurecdk/cloudwatch": "^0.15.0",
-    "@composurecdk/core": "^0.15.0",
-    "@composurecdk/iam": "^0.15.0",
-    "@composurecdk/route53": "^0.15.0",
-    "@composurecdk/s3": "^0.15.0",
-    "@composurecdk/sns": "^0.15.0",
-    "aws-cdk-lib": "^2.277.0",
+    "@composurecdk/acm": "^0.18.5",
+    "@composurecdk/budgets": "^0.18.5",
+    "@composurecdk/cloudformation": "^0.18.5",
+    "@composurecdk/cloudfront": "^0.18.5",
+    "@composurecdk/cloudwatch": "^0.18.5",
+    "@composurecdk/core": "^0.18.5",
+    "@composurecdk/iam": "^0.18.5",
+    "@composurecdk/route53": "^0.18.5",
+    "@composurecdk/s3": "^0.18.5",
+    "@composurecdk/sns": "^0.18.5",
+    "aws-cdk-lib": "^2.278.0",
     "constructs": "^10.8.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.0.5",
-    "aws-cdk": "^2.1148.1",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.1",
+    "aws-cdk": "^2.1149.0",
+    "htmlparser2": "^12.0.0",
     "vitest": "^5.0.0"
   }
 }

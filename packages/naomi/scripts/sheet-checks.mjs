@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { basename } from "node:path";
 
 import {
   A3_LANDSCAPE,
   MAX_BYTES,
   MIN_BYTES,
   PAGE_TOLERANCE,
-  sheetStylesheet,
+  builtSheetPage,
 } from "./sheet-file.mjs";
 
 /*
@@ -53,11 +53,13 @@ export async function pageFaults(doc) {
 }
 
 /*
-  The families the sheet asks for, read out of its own @font-face blocks.
+  The families the sheet asks for, read out of the @font-face blocks in every
+  stylesheet the built page links, so a face declared in any of them is
+  checked and a family swapped out is not still asserted.
 
-  From the stylesheet rather than from assets/fonts/ deliberately: a check
-  derived from the directory lowers its own expectations when a file goes
-  missing, which is one of the two failures it exists to catch.
+  From what the page asks for rather than from assets/fonts/ deliberately: a
+  check derived from the directory lowers its own expectations when a file
+  goes missing, which is one of the two failures it exists to catch.
 
   Compared with punctuation and case flattened away, because `"Source Serif 4"`
   is embedded under a name like `AAAAAA+SourceSerif4-Regular`.
@@ -65,11 +67,16 @@ export async function pageFaults(doc) {
 const flatten = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 const declaredFamilies = () =>
-  [
-    ...readFileSync(fileURLToPath(sheetStylesheet), "utf8").matchAll(
-      /@font-face\s*\{[^}]*?font-family:\s*([^;]+);/g,
-    ),
-  ].map((m) => m[1].trim().replace(/^["']|["']$/g, ""));
+  [...readFileSync(builtSheetPage, "utf8").matchAll(/<link rel="stylesheet" href="([^"]+)"/g)]
+    .map(([, href]) => new URL(href, builtSheetPage))
+    .flatMap((sheet) =>
+      [
+        ...readFileSync(sheet, "utf8").matchAll(/@font-face\s*\{[^}]*?font-family:\s*([^;]+);/g),
+      ].map((m) => ({
+        family: m[1].trim().replace(/^["']|["']$/g, ""),
+        sheet: basename(sheet.pathname),
+      })),
+    );
 
 export function fontFaults(bytes) {
   /*
@@ -82,8 +89,8 @@ export function fontFaults(bytes) {
     (bytes.toString("latin1").match(/\/FontName\s*\/[^\s/>\]]+/g) ?? []).join(" "),
   );
   const faults = declaredFamilies()
-    .filter((family) => !embedded.includes(flatten(family)))
-    .map((family) => `${family} is declared in sheet.css but not embedded in the PDF`);
+    .filter(({ family }) => !embedded.includes(flatten(family)))
+    .map(({ family, sheet }) => `${family} is declared in ${sheet} but not embedded in the PDF`);
 
   /*
     Not by forbidding every fallback: one is expected and documented — "→" is

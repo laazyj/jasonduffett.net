@@ -26,6 +26,7 @@
     "indexnow:ping": "nx run @jasonduffett-net/cdk:indexnow:ping",
     "site:smoke": "nx run @jasonduffett-net/cdk:smoke",
     "site:check-redirects": "nx run @jasonduffett-net/cdk:check:redirects",
+    "site:offsite-requests": "nx run @jasonduffett-net/cdk:offsite-requests",
     "site:build": "nx run @jasonduffett-net/site:build",
     "site:start": "nx run @jasonduffett-net/site:start",
     "site:clean": "nx run @jasonduffett-net/site:clean",
@@ -34,6 +35,7 @@
     "clara:clean": "nx run @jasonduffett-net/clara:clean",
     "naomi:build": "nx run @jasonduffett-net/naomi:build",
     "naomi:pdf": "nx run @jasonduffett-net/naomi:pdf",
+    "naomi:og": "nx run @jasonduffett-net/naomi:og",
     "naomi:start": "nx run @jasonduffett-net/naomi:start",
     "naomi:clean": "nx run @jasonduffett-net/naomi:clean",
     "verify": "npm run format:check && npm run build && npm run lint && npm run coverage",
@@ -45,19 +47,21 @@
     "packages/*"
   ],
   "devDependencies": {
-    "@composurecdk/eslint-plugin": "^0.15.0",
+    "@composurecdk/eslint-plugin": "^0.18.5",
     "@eslint/js": "^10.0.1",
     "@eslint/markdown": "^8.0.3",
-    "@nx/js": "24.0.6",
-    "@types/node": "^26.6.6",
+    "@nx/js": "24.1.1",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.1",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",
-    "nx": "24.0.6",
+    "nx": "24.1.1",
     "prettier": "^3.10.1",
     "stylelint": "^18.0.0",
     "stylelint-config-standard": "^41.0.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.72.2",
+    "vitest": "^5.0.0"
   }
 }
