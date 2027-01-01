@@ -49,7 +49,7 @@
   "devDependencies": {
     "@composurecdk/eslint-plugin": "^0.18.5",
     "@eslint/js": "^10.0.1",
-    "@eslint/markdown": "^9.0.0",
+    "@eslint/markdown": "^9.1.0",
     "@nx/js": "24.1.1",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.1",
