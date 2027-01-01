@@ -52,7 +52,7 @@
     }
   },
   "devDependencies": {
-    "@11ty/eleventy": "^3.1.8",
+    "@11ty/eleventy": "^3.2.0",
     "@jasonduffett-net/asset-versions": "*",
     "@jasonduffett-net/consent": "*",
     "@vitest/coverage-v8": "^5.1.1",
