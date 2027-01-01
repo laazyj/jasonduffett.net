@@ -506,6 +506,13 @@
         "LifecycleConfiguration": {
           "Rules": [
             {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7,
+              },
+              "Id": "AbortIncompleteMultipartUploadAfter7Days",
+              "Status": "Enabled",
+            },
+            {
               "NoncurrentVersionExpiration": {
                 "NoncurrentDays": 30,
               },
@@ -584,6 +591,7 @@
       "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetnaomibucketAccessLogsPolicyB0B44DB9": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetnaomibucketAccessLogs11350281",
@@ -663,8 +671,10 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetnaomibucketPolicy8CB57D9B": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetnaomibucket13D200E7",
@@ -754,6 +764,7 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetnaomicdnAccessLogsFE4573EC": {
       "DeletionPolicy": "Retain",
@@ -801,6 +812,7 @@
       "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetnaomicdnAccessLogsPolicy3C947EF1": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetnaomicdnAccessLogsFE4573EC",
@@ -846,6 +858,7 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetnaomicdnDefaultBehaviorViewerRequestFnD60DEE02": {
       "Properties": {

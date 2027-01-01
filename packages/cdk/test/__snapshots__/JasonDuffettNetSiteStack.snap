@@ -566,6 +566,13 @@
         "LifecycleConfiguration": {
           "Rules": [
             {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7,
+              },
+              "Id": "AbortIncompleteMultipartUploadAfter7Days",
+              "Status": "Enabled",
+            },
+            {
               "ExpirationInDays": 90,
               "Status": "Enabled",
             },
@@ -589,6 +596,7 @@
       "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetbucketAccessLogsPolicy51A1DDB5": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetbucketAccessLogsB5DC331A",
@@ -668,6 +676,7 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetbucketBA88DBB7": {
       "DeletionPolicy": "Retain",
@@ -683,6 +692,13 @@
         },
         "LifecycleConfiguration": {
           "Rules": [
+            {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7,
+              },
+              "Id": "AbortIncompleteMultipartUploadAfter7Days",
+              "Status": "Enabled",
+            },
             {
               "NoncurrentVersionExpiration": {
                 "NoncurrentDays": 30,
@@ -717,6 +733,7 @@
       "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetbucketPolicy02AA0645": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetbucketBA88DBB7",
@@ -806,6 +823,7 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetcdn02768B87": {
       "DependsOn": [
@@ -925,6 +943,13 @@
         "LifecycleConfiguration": {
           "Rules": [
             {
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7,
+              },
+              "Id": "AbortIncompleteMultipartUploadAfter7Days",
+              "Status": "Enabled",
+            },
+            {
               "ExpirationInDays": 90,
               "Status": "Enabled",
             },
@@ -948,6 +973,7 @@
       "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetcdnAccessLogsPolicy08B03FEB": {
+      "DeletionPolicy": "Retain",
       "Properties": {
         "Bucket": {
           "Ref": "jasonduffettnetcdnAccessLogsFE92CA24",
@@ -993,6 +1019,7 @@
         },
       },
       "Type": "AWS::S3::BucketPolicy",
+      "UpdateReplacePolicy": "Retain",
     },
     "jasonduffettnetcdnDefaultBehaviorViewerRequestFnAC61B3A7": {
       "Properties": {
