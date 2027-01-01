@@ -37,7 +37,6 @@ import {
   ACCESS_LOGS,
   alertTopic,
   NOT_FOUND_ERROR_RESPONSES,
-  routeAlarmActions,
   siteHealthCheck,
   topicArnOutput,
 } from "./shared.js";
@@ -151,7 +150,7 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
       aliasRecords: zoneRecords(aliasSpecs).zone(zone),
 
       // Cert (depends on zone for DNS validation). The recommended expiry alarm
-      // lands in certStack (us-east-1) and is wired to usEast1Alerts below.
+      // lands in certStack (us-east-1), so it notifies usEast1Alerts (see `app.ts`).
       cert: createCertificateBuilder().domainName(subdomain).validationZone(zone),
 
       // One alert topic per region, matching the apex; see `alertTopic` in shared.ts.
@@ -250,6 +249,5 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
           `${name} subsite site-region alarm notifications`,
         ),
       }),
-    )
-    .afterBuild(routeAlarmActions(stacks));
+    );
 }

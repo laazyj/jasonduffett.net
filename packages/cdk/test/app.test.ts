@@ -313,6 +313,68 @@ describe("app synthesis", () => {
     expect(days).toEqual([90, 90]); // S3 and CloudFront logs
   });
 
+  describe("alarm routing", () => {
+    type StackName = (typeof STACK_NAMES)[number];
+
+    // The system a stack belongs to: "" for the apex, else the subsite's name.
+    // Stacks are `JasonDuffettNet<Name?><Kind>Stack`; anything else fails.
+    const systemOf = (name: StackName) => {
+      const [, system] =
+        /^JasonDuffettNet(\w*?)(Dns|Cert|Site|CdnAlarms|UsEast1Alerts|CiOidc)Stack$/.exec(name) ??
+        [];
+      expect(["", ...SUBSITES.map((s) => s.name)], name).toContain(system);
+      return system;
+    };
+    const regionOf = (name: StackName) => (app.node.findChild(name) as Stack).region;
+
+    // Follows an alarm action to the topic it names: a `Ref` in the alarm's own
+    // stack, or an `Fn::ImportValue` of another stack's export of one.
+    const topicNamedBy = (
+      name: StackName,
+      action: { Ref?: string; "Fn::ImportValue"?: string },
+    ) => {
+      if (action.Ref) return `${name}/${action.Ref}`;
+      for (const exporter of STACK_NAMES) {
+        const outputs = stackTemplate(app, exporter).findOutputs("*", {
+          Export: { Name: action["Fn::ImportValue"] },
+        });
+        const [output] = Object.values(outputs) as ({ Value: { Ref: string } } | undefined)[];
+        if (output) return `${exporter}/${output.Value.Ref}`;
+      }
+      return JSON.stringify(action);
+    };
+
+    // An alarm can only notify a topic in its own region, and each system has
+    // its own topic in each region it alarms in.
+    it("sends every alarm to its own system's alert topic in its region", () => {
+      const topics = STACK_NAMES.flatMap((name) =>
+        Object.keys(stackTemplate(app, name).findResources("AWS::SNS::Topic")).map((id) => ({
+          topic: `${name}/${id}`,
+          region: regionOf(name),
+          system: systemOf(name),
+        })),
+      );
+      const actual: Record<string, string[]> = {};
+      const expected: Record<string, string[]> = {};
+      for (const name of STACK_NAMES) {
+        const alarms = stackTemplate(app, name).findResources("AWS::CloudWatch::Alarm") as Record<
+          string,
+          { Properties: { AlarmActions?: Parameters<typeof topicNamedBy>[1][] } }
+        >;
+        for (const [id, alarm] of Object.entries(alarms)) {
+          const actions = alarm.Properties.AlarmActions ?? [];
+          actual[`${name}/${id}`] = actions.map((action) => topicNamedBy(name, action));
+          expected[`${name}/${id}`] = topics
+            .filter((t) => t.region === regionOf(name) && t.system === systemOf(name))
+            .map((t) => t.topic);
+        }
+      }
+
+      expect(Object.keys(actual).length).toBeGreaterThan(0);
+      expect(actual).toEqual(expected);
+    });
+  });
+
   describe("subsite delegation", () => {
     it("gives every subsite a delegated child zone under the parent", () => {
       const dns = stackTemplate(app, "JasonDuffettNetDnsStack");
@@ -403,8 +465,6 @@ describe("app synthesis", () => {
         Match.objectLike({
           MetricName: "HealthCheckStatus",
           Namespace: "AWS/Route53",
-          // Wired to the subsite's own alert topic, not left actionless.
-          AlarmActions: Match.anyValue(),
         }),
       );
     });

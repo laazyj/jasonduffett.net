@@ -40,7 +40,6 @@ import {
   ACCESS_LOGS,
   alertTopic,
   NOT_FOUND_ERROR_RESPONSES,
-  routeAlarmActions,
   siteHealthCheck,
   topicArnOutput,
 } from "./shared.js";
@@ -95,8 +94,9 @@ export interface SystemOptions {
  *  3. **`.withStacks()` + `.afterBuild()`** — `withStacks()` routes each
  *     builder to a specific Stack (used here to keep the cross-region graph
  *     acyclic). `afterBuild()` runs after every builder has produced its
- *     result and is the place to register stack outputs, override CFN logical
- *     IDs, and do cross-cutting wiring like alarm-action policies.
+ *     result and is the place to register stack outputs and override CFN
+ *     logical IDs. Cross-cutting wiring, such as alarm routing, is an
+ *     app-wide policy installed in `app.ts`.
  *
  * Cross-region note: alarms can only target same-region SNS topics, and
  * CloudFront/Route53 metrics only emit in `us-east-1`. The `usEast1Alerts`
@@ -148,7 +148,7 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
       // Notifies usEast1Alerts at AWS-recommended thresholds (80% actual, 100%
       // forecasted). The builder adds a budgets.amazonaws.com:Publish grant
       // to the topic's own access policy — distinct from the alarm routing
-      // `routeAlarmActions` adds below.
+      // `app.ts` installs.
       // 6 USD covers steady-state CloudFront + Route 53 + S3 for a low-traffic
       // personal blog with healthy headroom; raise it if you add anything
       // ongoing (Lambda@Edge, larger CloudFront price class, etc.).
@@ -270,6 +270,5 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
     )
     .afterBuild((_scope, _id, { zone }) => {
       (zone.hostedZone.node.defaultChild as CfnResource).overrideLogicalId(HOSTED_ZONE_LOGICAL_ID);
-    })
-    .afterBuild(routeAlarmActions(stacks));
+    });
 }

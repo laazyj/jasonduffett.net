@@ -1,11 +1,13 @@
 import { App, Duration, Stack } from "aws-cdk-lib";
+import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { templateTextPolicy } from "@composurecdk/cloudformation";
-import { BUILD_SCOPE, at, compose, ref } from "@composurecdk/core";
+import { alarmActionsPolicy, type AlarmMatchContext } from "@composurecdk/cloudwatch";
+import { BUILD_SCOPE, at, combine, compose, ref } from "@composurecdk/core";
 import { createNsRecordBuilder, type HostedZoneBuilderResult } from "@composurecdk/route53";
-import { topicPolicyConflictPolicy } from "@composurecdk/sns";
+import { topicPolicyConflictPolicy, type TopicBuilderResult } from "@composurecdk/sns";
 
 import { addCiOidc } from "./stacks/ci-oidc-stack.js";
 import { createSubsite, type SubsiteStacks } from "./subsite.js";
@@ -87,6 +89,36 @@ export function buildApp({
   // outright, so two policy resources on one topic silently race. Fail synth on
   // that, rather than find out when an alert never arrives.
   topicPolicyConflictPolicy(app);
+
+  // Every alarm notifies its own system's alert topic in its own region (an
+  // alarm can only notify a topic in its region). The apex and each subsite
+  // build their own `usEast1Alerts` and `siteAlerts`, and the refs resolve
+  // against the system an alarm is built in, so each reaches its own topics.
+  // Installed on the App, so an alarm in a stack added later is routed too.
+  alarmActionsPolicy(app, {
+    defaults: {
+      alarmActions: combine(
+        {
+          edge: ref<TopicBuilderResult>("usEast1Alerts"),
+          site: ref<TopicBuilderResult>("siteAlerts"),
+        },
+        ({ edge, site }) => {
+          const topics = [edge.topic, site.topic].map((topic) => ({
+            region: Stack.of(topic).region,
+            action: new SnsAction(topic),
+          }));
+          return ({ cfn }: AlarmMatchContext) => {
+            const region = Stack.of(cfn).region;
+            const topic = topics.find((t) => t.region === region);
+            if (!topic) {
+              throw new Error(`No alert topic for alarms in ${region}: ${cfn.node.path}`);
+            }
+            return [topic.action];
+          };
+        },
+      ),
+    },
+  });
 
   // -- Setup stacks across home region and us-east-1 where required by AWS -- //
 
