@@ -325,7 +325,7 @@ describe("app synthesis", () => {
       expect(["", ...SUBSITES.map((s) => s.name)], name).toContain(system);
       return system;
     };
-    const regionOf = (name: StackName) => (app.node.findChild(name) as Stack).region;
+    const regionOf = (name: StackName) => Stack.of(app.node.findChild(name)).region;
 
     // Follows an alarm action to the topic it names: a `Ref` in the alarm's own
     // stack, or an `Fn::ImportValue` of another stack's export of one.
