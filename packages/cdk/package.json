@@ -88,6 +88,7 @@
     "@composurecdk/cloudwatch": "^0.18.5",
     "@composurecdk/core": "^0.18.5",
     "@composurecdk/iam": "^0.18.5",
+    "@composurecdk/logs": "^0.18.5",
     "@composurecdk/route53": "^0.18.5",
     "@composurecdk/s3": "^0.18.5",
     "@composurecdk/sns": "^0.18.5",

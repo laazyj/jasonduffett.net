@@ -80,7 +80,7 @@ To fork:
    the deployed-stack identities. Logical-id stability is intentional; see the
    `HOSTED_ZONE_LOGICAL_ID` comment in `src/system.ts`.
 
-The budget alarm threshold (4 USD/month) is set in
+The budget alarm threshold (6 USD/month) is set in
 [`src/system.ts`](./src/system.ts); raise or lower it for your traffic shape.
 
 ## Template text is ASCII-only
@@ -91,14 +91,12 @@ deployed template then never matches the synthesised one, so `cdk diff`
 reports a change on every run forever, on a stack nobody touched.
 
 [`src/app.ts`](./src/app.ts) installs composureCDK's `templateTextPolicy` to
-fail synth on that instead, so a stray character gets fixed at the source. It
-registers the CloudFront Function's `functionCode` on top of the built-in
-field list, because that body carries whatever
-[`redirects.json`](./redirects.json) contains.
-
-The policy only reads top-level L1 properties, so the nested CloudFront
-`DistributionConfig.Comment` and `FunctionConfig.Comment` fields stay out of
-its reach. The whole-template sweep in `test/app.test.ts` pins those.
+fail synth on that instead, so a stray character gets fixed at the source. Its
+built-in field list covers every free-text field this app sets, including the
+CloudFront Function body, which carries whatever
+[`redirects.json`](./redirects.json) contains, and the nested CloudFront
+`Comment` fields. The whole-template sweep in `test/app.test.ts` covers what
+the policy can't see, such as values behind a token.
 
 Prose — this README, article content, source comments that don't ship in a
 template — is unaffected.
