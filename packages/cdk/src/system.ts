@@ -125,17 +125,9 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
   return compose(
     {
       // DNS
-      // composureCDK 0.8.0 enables Route 53 DNS query logging by default, which
-      // requires a us-east-1 log group; this zone is deployed in eu-west-2 and
-      // had no query logging under 0.7.0. Opt out to preserve that behaviour.
-      // See https://github.com/laazyj/composureCDK/issues/142 for the upstream
-      // discussion on making this default region-adaptive.
-      zone: overrideLogicalIds(
-        createHostedZoneBuilder().zoneName(domain).queryLogging(false),
-        (r) => ({
-          [HOSTED_ZONE_LOGICAL_ID]: r.hostedZone,
-        }),
-      ),
+      zone: overrideLogicalIds(createHostedZoneBuilder().zoneName(domain), (r) => ({
+        [HOSTED_ZONE_LOGICAL_ID]: r.hostedZone,
+      })),
       records: zoneRecords(ZONE_RECORDS).zone(hostedZone),
       // Routed to siteStack in withStacks() so the stack graph stays acyclic.
       aliasRecords: zoneRecords(aliasSpecs).zone(hostedZone),
@@ -163,8 +155,7 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
       budget: createBudgetBuilder()
         .budgetName(`${domain}-monthly`)
         .limit({ amount: 6, unit: "USD" })
-        .withRecommendedThresholds({ sns: ref<TopicBuilderResult>("usEast1Alerts").get("topic") })
-        .recommendedAlarms(false),
+        .withRecommendedThresholds({ sns: ref<TopicBuilderResult>("usEast1Alerts").get("topic") }),
 
       // Site. Builder defaults give us versioning, RETAIN, server access logging,
       // 7-day multipart abort, and 365-day noncurrent expiration; only override

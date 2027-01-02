@@ -74,12 +74,11 @@ describe("app synthesis", () => {
     await expect(templates[name]).toMatchFileSnapshot(`./__snapshots__/${name}.snap`);
   });
 
-  // Belt to `templateTextPolicy`'s braces (see `app.ts`): the Aspect only reads
-  // top-level L1 properties, so sweep the whole rendered template for
-  // characters CloudFormation would transliterate — that is what reaches the
-  // nested `DistributionConfig.Comment` / `FunctionConfig.Comment` fields. Same
-  // validator the Aspect applies, so the two cannot disagree about the allowed
-  // set.
+  // Belt to `templateTextPolicy`'s braces (see `app.ts`): the Aspect checks a
+  // list of fields, so sweep the whole rendered template for characters
+  // CloudFormation would transliterate, including values the Aspect can't see,
+  // such as those behind a token. Same validator the Aspect applies, so the two
+  // cannot disagree about the allowed set.
   it.each(STACK_NAMES)("%s is pure ASCII", (name) => {
     const rendered = JSON.stringify(templates[name]);
     expect(() => {

@@ -96,20 +96,8 @@ export function buildApp({
   // CloudFormation stores template text as ASCII and transliterates anything
   // else to `?` at deploy time, so the deployed template never matches the
   // synthesised one and `cdk diff` reports a change on every run forever. Fail
-  // synth instead.
-  //
-  // `functionCode` is added to the built-in registry because it is the only
-  // free-text field here fed by external data: `redirects.json` is stringified
-  // into the CloudFront Function body, and `redirects.ts` validates that file's
-  // shape but not its character set. Registering it names the offending
-  // character at synth rather than leaving it to the test sweep.
-  //
-  // The policy only reads top-level L1 properties, so the two nested
-  // `...Config.Comment` fields stay out of reach; the "is pure ASCII" sweep in
-  // `test/app.test.ts` covers those.
-  templateTextPolicy(app, {
-    fields: { "AWS::CloudFront::Function": ["functionCode"] },
-  });
+  // synth instead. See the README's "Template text is ASCII-only".
+  templateTextPolicy(app);
 
   // An SNS topic holds one access policy and each TopicPolicy replaces it
   // outright, so two policy resources on one topic silently race. Fail synth on

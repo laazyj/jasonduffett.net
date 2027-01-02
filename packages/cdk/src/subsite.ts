@@ -144,7 +144,7 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
 
   return compose(
     {
-      zone: at.relative("zone", createHostedZoneBuilder().zoneName(subdomain).queryLogging(false)),
+      zone: at.relative("zone", createHostedZoneBuilder().zoneName(subdomain)),
       // Routed to siteStack (not dnsStack) so the stack graph stays acyclic —
       // these depend on both the zone and the distribution.
       aliasRecords: zoneRecords(aliasSpecs).zone(zone),
