@@ -46,12 +46,12 @@ const SYSTEM_ID = "jasonduffett.net";
  * below — all derived, so they cannot drift apart. Adding a subsite is this row
  * plus its `packages/<key>` Eleventy package.
  */
-const SUBSITE_KEYS = ["clara", "naomi"] as const;
+export const SUBSITE_KEYS = ["clara", "naomi"] as const;
 
 export type SubsiteKey = (typeof SUBSITE_KEYS)[number];
 
 /** `clara` -> `Clara`: the PascalCase form used in stack names and output keys. */
-const pascal = (key: string) => key[0].toUpperCase() + key.slice(1);
+export const pascal = (key: string) => key[0].toUpperCase() + key.slice(1);
 
 export interface BuildAppOptions {
   /** AWS account ID. `undefined` produces an env-agnostic synth (cdk's default). */
@@ -62,6 +62,11 @@ export interface BuildAppOptions {
   readonly subsiteContentPaths: Record<SubsiteKey, string>;
   /** Email address subscribed to both alarm topics. */
   readonly alertEmail: string;
+  /**
+   * App context. The cdk CLI passes `cdk.json`'s itself; tests pass the same
+   * file's, so both synthesize under the same feature flags.
+   */
+  readonly context?: Record<string, unknown>;
 }
 
 /**
@@ -90,8 +95,9 @@ export function buildApp({
   siteContentPath,
   subsiteContentPaths,
   alertEmail,
+  context,
 }: BuildAppOptions): App {
-  const app = new App();
+  const app = new App({ context });
 
   // CloudFormation stores template text as ASCII and transliterates anything
   // else to `?` at deploy time, so the deployed template never matches the

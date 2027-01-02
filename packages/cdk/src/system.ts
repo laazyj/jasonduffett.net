@@ -1,10 +1,5 @@
-import { Duration, Fn, type Stack } from "aws-cdk-lib";
-import {
-  FunctionCode,
-  FunctionEventType,
-  PriceClass,
-  ViewerProtocolPolicy,
-} from "aws-cdk-lib/aws-cloudfront";
+import { Duration, RemovalPolicy, Fn, type Stack } from "aws-cdk-lib";
+import { FunctionCode, FunctionEventType, ViewerProtocolPolicy } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import { Source } from "aws-cdk-lib/aws-s3-deployment";
 
@@ -157,12 +152,15 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
         .limit({ amount: 6, unit: "USD" })
         .withRecommendedThresholds({ sns: ref<TopicBuilderResult>("usEast1Alerts").get("topic") }),
 
-      // Site. Builder defaults give us versioning, RETAIN, server access logging,
-      // 7-day multipart abort, and 365-day noncurrent expiration; only override
-      // where the personal-blog scale wants tighter retention than the defaults.
+      // Site. Versioning and RETAIN are the library's defaults, stated because
+      // rollback depends on them. The builder also gives server access logging
+      // and a 7-day multipart abort; noncurrent versions go after 30 days, not
+      // the default 365, at personal-blog scale.
       bucket: at.relative(
         "bucket",
         createBucketBuilder()
+          .versioned(true)
+          .removalPolicy(RemovalPolicy.RETAIN)
           .serverAccessLogs(ACCESS_LOGS)
           .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
       ),
@@ -172,8 +170,6 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
           .comment(domain)
           .domainNames([domain, www])
           .certificate(certificate)
-          .defaultRootObject("index.html")
-          .priceClass(PriceClass.PRICE_CLASS_100)
           .accessLogs(ACCESS_LOGS)
           .responseHeaders(responseHeaders)
           .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
@@ -214,9 +210,7 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
       deploy: createBucketDeploymentBuilder()
         .sources([Source.asset(siteContentPath)])
         .destinationBucket(bucket)
-        .distribution(distribution)
-        .distributionPaths(["/*"])
-        .prune(true),
+        .distribution(distribution),
     },
     {
       zone: [],
