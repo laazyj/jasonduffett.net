@@ -261,22 +261,26 @@ describe("app synthesis", () => {
   });
 
   describe.each(SITE_STACK_NAMES)("%s response headers policy", (name) => {
+    const policyType = "AWS::CloudFront::ResponseHeadersPolicy";
+
     // The viewer-response function sets Cache-Control on every other response
-    // but never runs on errors, so the 404 page's comes from this policy. A
-    // behavior takes one policy, so it also has to keep every header of the
-    // managed SECURITY_HEADERS policy it replaces (the snapshots pin values).
-    it("gives error pages a revalidating Cache-Control and keeps the security headers", () => {
-      stackTemplate(app, name).hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
-        ResponseHeadersPolicyConfig: Match.objectLike({
+    // but never runs on errors, so the 404 page's comes from this policy. The
+    // rest are the library's default security headers. They are written out,
+    // not read from the library, so a library bump that changes one fails here.
+    it("adds a revalidating Cache-Control for error pages to the managed security headers", () => {
+      stackTemplate(app, name).hasResourceProperties(policyType, {
+        ResponseHeadersPolicyConfig: Match.objectEquals({
+          Name: Match.anyValue(),
+          Comment: "Security headers + Cache-Control for error pages",
           CustomHeadersConfig: {
             Items: [{ Header: "Cache-Control", Value: CACHE_CONTROL.revalidate, Override: false }],
           },
           SecurityHeadersConfig: {
-            ContentTypeOptions: Match.anyValue(),
-            FrameOptions: Match.anyValue(),
-            ReferrerPolicy: Match.anyValue(),
-            StrictTransportSecurity: Match.anyValue(),
-            XSSProtection: Match.anyValue(),
+            ContentTypeOptions: { Override: true },
+            FrameOptions: { FrameOption: "SAMEORIGIN", Override: false },
+            ReferrerPolicy: { ReferrerPolicy: "strict-origin-when-cross-origin", Override: false },
+            StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: false },
+            XSSProtection: { Protection: true, ModeBlock: true, Override: false },
           },
         }),
       });
@@ -284,12 +288,13 @@ describe("app synthesis", () => {
 
     it("attaches the policy to the default behavior", () => {
       const template = stackTemplate(app, name);
-      const [policyId] = Object.keys(
-        template.findResources("AWS::CloudFront::ResponseHeadersPolicy"),
-      );
+      const policyIds = Object.keys(template.findResources(policyType));
+      expect(policyIds).toHaveLength(1);
       template.hasResourceProperties("AWS::CloudFront::Distribution", {
         DistributionConfig: Match.objectLike({
-          DefaultCacheBehavior: Match.objectLike({ ResponseHeadersPolicyId: { Ref: policyId } }),
+          DefaultCacheBehavior: Match.objectLike({
+            ResponseHeadersPolicyId: { Ref: policyIds[0] },
+          }),
         }),
       });
     });

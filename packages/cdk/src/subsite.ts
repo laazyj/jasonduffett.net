@@ -32,7 +32,7 @@ import { outputs } from "@composurecdk/cloudformation";
 
 import { CONSENT_FUNCTION_CODE } from "./consent-endpoint.js";
 import { responseHeadersFunction } from "./response-headers-function.js";
-import { createResponseHeadersPolicy } from "./response-headers-policy.js";
+import { responseHeaders } from "./response-headers-policy.js";
 import {
   ACCESS_LOGS,
   alertTopic,
@@ -175,10 +175,10 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
           .defaultRootObject("index.html")
           .priceClass(PriceClass.PRICE_CLASS_100)
           .accessLogs(ACCESS_LOGS)
+          .responseHeaders(responseHeaders)
           .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
           .defaultBehavior({
             viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-            responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
             functions: [
               {
                 eventType: FunctionEventType.VIEWER_REQUEST,

@@ -33,7 +33,7 @@ import { type TopicBuilderResult } from "@composurecdk/sns";
 import { outputs, overrideLogicalIds } from "@composurecdk/cloudformation";
 
 import { responseHeadersFunction } from "./response-headers-function.js";
-import { createResponseHeadersPolicy } from "./response-headers-policy.js";
+import { responseHeaders } from "./response-headers-policy.js";
 import { buildRedirectFunctionCode } from "./redirect-function.js";
 import { loadRedirects } from "./redirects.js";
 import {
@@ -184,10 +184,10 @@ export function createSystem(stacks: SystemStacks, options: SystemOptions) {
           .defaultRootObject("index.html")
           .priceClass(PriceClass.PRICE_CLASS_100)
           .accessLogs(ACCESS_LOGS)
+          .responseHeaders(responseHeaders)
           .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
           .defaultBehavior({
             viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-            responseHeadersPolicy: createResponseHeadersPolicy(siteStack),
             functions: [
               {
                 eventType: FunctionEventType.VIEWER_REQUEST,
