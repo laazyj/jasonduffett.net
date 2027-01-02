@@ -9,10 +9,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { constraints } from "@composurecdk/cloudformation";
 
-import { buildApp, sameRegionTopicActions, type SubsiteKey } from "../src/app.js";
+import { pascal, sameRegionTopicActions, SUBSITE_KEYS } from "../src/app.js";
 import { addCiOidc } from "../src/stacks/ci-oidc-stack.js";
 import { CACHE_CONTROL } from "../src/response-headers-function.js";
-import { HEALTH_CHECK_REGIONS } from "../src/shared.js";
+import { ALERT_EMAIL, testApp, testScope } from "./test-app.js";
 
 const STACK_NAMES = [
   "JasonDuffettNetDnsStack",
@@ -31,20 +31,25 @@ const STACK_NAMES = [
   "JasonDuffettNetNaomiUsEast1AlertsStack",
 ] as const;
 
-// Every subsite is built from the same `createSubsite()` graph, so the
-// structural guarantees below hold for all of them — new subsites join the
-// table rather than growing a parallel describe block.
-const SUBSITES = [
-  { key: "clara", name: "Clara", subdomain: "clara.jasonduffett.net" },
-  { key: "naomi", name: "Naomi", subdomain: "naomi.jasonduffett.net" },
-] as const satisfies readonly { key: SubsiteKey; name: string; subdomain: string }[];
+// The apex (key "") and each subsite: the infix in its stack names, its
+// domain, and the names its distribution serves. Every subsite is built from
+// the same `createSubsite()` graph, so the guarantees below hold for all of
+// them, and the keys are the app's own, so a new subsite joins every test.
+const SYSTEMS = ["", ...SUBSITE_KEYS].map((key) => {
+  const name = key && pascal(key);
+  const domain = key ? `${key}.jasonduffett.net` : "jasonduffett.net";
+  return {
+    key,
+    name,
+    domain,
+    siteStack: `JasonDuffettNet${name}SiteStack`,
+    aliases: key ? [domain] : [domain, `www.${domain}`],
+  };
+});
+const SUBSITES = SYSTEMS.slice(1);
+const SITE_STACK_NAMES = SYSTEMS.map(({ siteStack }) => siteStack);
 
-const SITE_STACK_NAMES = [
-  "JasonDuffettNetSiteStack",
-  ...SUBSITES.map(({ name }) => `JasonDuffettNet${name}SiteStack` as const),
-] as const;
-
-const stackTemplate = (app: App, name: (typeof STACK_NAMES)[number]) =>
+const stackTemplate = (app: App, name: string) =>
   Template.fromStack(Stack.of(app.node.findChild(name)));
 
 describe("app synthesis", () => {
@@ -52,14 +57,7 @@ describe("app synthesis", () => {
   let templates: Record<(typeof STACK_NAMES)[number], unknown>;
 
   beforeAll(() => {
-    app = buildApp({
-      account: "111111111111",
-      siteContentPath: resolve(import.meta.dirname, "fixtures", "site"),
-      subsiteContentPaths: Object.fromEntries(
-        SUBSITES.map(({ key }) => [key, resolve(import.meta.dirname, "fixtures", key)]),
-      ) as Record<SubsiteKey, string>,
-      alertEmail: "alerts@example.invalid",
-    });
+    app = testApp();
     templates = Object.fromEntries(
       STACK_NAMES.map((name) => [name, stackTemplate(app, name).toJSON()]),
     ) as typeof templates;
@@ -85,6 +83,26 @@ describe("app synthesis", () => {
       constraints.validate.templateText(rendered, `${name} template`);
     }).not.toThrow();
   });
+
+  // A warning here is one every `cdk deploy` would print. Read from the
+  // assembly already synthesized, since `Annotations.fromStack` re-synthesizes
+  // the whole app on every call.
+  it.each(STACK_NAMES)("%s synthesizes with no warnings or errors", (name) => {
+    const { messages } = app
+      .synth()
+      .getStackArtifact(Stack.of(app.node.findChild(name)).artifactId);
+    const lines = messages.map((m) => `${m.level}: ${JSON.stringify(m.entry.data)}`);
+    expect(lines.filter((line) => !line.startsWith("info: "))).toEqual([]);
+  });
+
+  // The one resource of a type in a stack: a second one fails.
+  const onlyResource = (name: string, type: string) => {
+    const found = Object.values(stackTemplate(app, name).findResources(type)) as {
+      Properties: Record<string, unknown>;
+    }[];
+    expect(found, `${name} ${type}`).toHaveLength(1);
+    return found[0].Properties;
+  };
 
   // Functional assertions sit alongside the snapshots for two reasons. (1) A
   // snapshot diff tells you "something changed" but not whether the change is
@@ -192,7 +210,7 @@ describe("app synthesis", () => {
     // Without an account in the env, the ARNs must still name this account
     // (via `AWS::AccountId`), never fall back to a `*` account.
     it("scopes the bootstrap-role ARNs to this account in an env-agnostic synth", () => {
-      const stack = new Stack(new App(), "EnvAgnosticCiOidc");
+      const stack = new Stack(testScope(), "EnvAgnosticCiOidc");
       addCiOidc(stack, { githubOwner: "laazyj", githubRepo: "jasonduffett.net" });
       const policies = Object.values(
         Template.fromStack(stack).findResources("AWS::IAM::Role") as typeof roles,
@@ -227,35 +245,62 @@ describe("app synthesis", () => {
 
   describe("ACM certificate", () => {
     it("covers apex and www", () => {
-      stackTemplate(app, "JasonDuffettNetCertStack").hasResourceProperties(
-        "AWS::CertificateManager::Certificate",
-        {
-          DomainName: "jasonduffett.net",
-          SubjectAlternativeNames: ["www.jasonduffett.net"],
-        },
-      );
+      const cert = onlyResource("JasonDuffettNetCertStack", "AWS::CertificateManager::Certificate");
+      expect([cert.DomainName, cert.SubjectAlternativeNames]).toEqual([
+        "jasonduffett.net",
+        ["www.jasonduffett.net"],
+      ]);
     });
   });
 
-  describe("budget alerts topic", () => {
-    // An SNS topic has a single access policy, so a second TopicPolicy on the
-    // same topic would overwrite the first. Budgets must keep its publish grant
-    // on the topic's one policy, or budget alerts fail without any error.
-    it("has one topic policy, granting AWS Budgets publish", () => {
-      const alerts = stackTemplate(app, "JasonDuffettNetUsEast1AlertsStack");
-      alerts.resourceCountIs("AWS::SNS::TopicPolicy", 1);
-      alerts.hasResourceProperties("AWS::SNS::TopicPolicy", {
-        PolicyDocument: {
-          Statement: Match.arrayWith([
-            Match.objectLike({
-              Sid: "AllowBudgetsPublish",
-              Effect: "Allow",
-              Action: "SNS:Publish",
-              Principal: { Service: "budgets.amazonaws.com" },
-            }),
-          ]),
-        },
-      });
+  describe("alert topic policies", () => {
+    // Exact on purpose. An SNS topic has a single access policy, so a second
+    // TopicPolicy on the same topic would overwrite the first, and a widened
+    // statement would let more publish. Every topic refuses publishing without
+    // TLS, and the apex us-east-1 topic also lets AWS Budgets publish: without
+    // that grant on the topic's one policy, budget alerts fail without error.
+    const tlsOnly = (topic: { Ref: string }) => ({
+      Sid: "AllowPublishThroughSSLOnly",
+      Effect: "Deny",
+      Principal: "*",
+      Action: "sns:Publish",
+      Resource: topic,
+      Condition: { Bool: { "aws:SecureTransport": "false" } },
+    });
+    const budgetsPublish = (topic: { Ref: string }) => ({
+      Sid: "AllowBudgetsPublish",
+      Effect: "Allow",
+      Principal: { Service: "budgets.amazonaws.com" },
+      Action: "SNS:Publish",
+      Resource: topic,
+    });
+
+    it("gives each topic one policy: TLS only, and Budgets on the apex us-east-1 topic", () => {
+      const actual: Record<string, unknown[]> = {};
+      const expected: Record<string, unknown[]> = {};
+      for (const name of STACK_NAMES) {
+        const template = stackTemplate(app, name);
+        const budgets = name === "JasonDuffettNetUsEast1AlertsStack";
+        for (const id of Object.keys(template.findResources("AWS::SNS::Topic"))) {
+          const topic = { Ref: id };
+          expected[`${name}/${id}`] = [
+            {
+              Version: "2012-10-17",
+              Statement: [tlsOnly(topic), ...(budgets ? [budgetsPublish(topic)] : [])],
+            },
+          ];
+        }
+        const policies = Object.values(template.findResources("AWS::SNS::TopicPolicy")) as {
+          Properties: { Topics: { Ref: string }[]; PolicyDocument: unknown };
+        }[];
+        for (const { Properties } of policies) {
+          for (const topic of Properties.Topics) {
+            (actual[`${name}/${topic.Ref}`] ??= []).push(Properties.PolicyDocument);
+          }
+        }
+      }
+      expect(Object.keys(expected).length).toBeGreaterThan(0);
+      expect(actual).toEqual(expected);
     });
   });
 
@@ -318,6 +363,98 @@ describe("app synthesis", () => {
       .flatMap((b) => b.Properties.LifecycleConfiguration?.Rules ?? [])
       .flatMap((rule) => rule.ExpirationInDays ?? []);
     expect(days).toEqual([90, 90]); // S3 and CloudFront logs
+  });
+
+  describe.each(SYSTEMS)("$domain site", ({ siteStack, domain, aliases }) => {
+    const deployment = () =>
+      onlyResource(siteStack, "Custom::CDKBucketDeployment") as {
+        DestinationBucketName: { Ref: string };
+      };
+
+    // Rollback depends on these, so the content bucket states them (DEFAULT-3):
+    // every bucket is kept, and the content bucket keeps old object versions.
+    it("retains every bucket, and versions the content bucket", () => {
+      const template = stackTemplate(app, siteStack);
+      template.allResources("AWS::S3::Bucket", {
+        DeletionPolicy: "Retain",
+        UpdateReplacePolicy: "Retain",
+      });
+      const buckets = template.findResources("AWS::S3::Bucket") as Record<
+        string,
+        { Properties: { VersioningConfiguration?: unknown } }
+      >;
+      expect(
+        Object.fromEntries(
+          Object.entries(buckets).map(([id, b]) => [id, b.Properties.VersioningConfiguration]),
+        ),
+      ).toEqual({ [deployment().DestinationBucketName.Ref]: { Status: "Enabled" } });
+    });
+
+    // HTTP is redirected to HTTPS, stated because security depends on it. The
+    // cheapest price class and `index.html` at `/` are library defaults; the
+    // viewer-request function maps every other directory URL onto its index.
+    it("serves its domains over HTTPS from the cheapest price class", () => {
+      expect(
+        onlyResource(siteStack, "AWS::CloudFront::Distribution").DistributionConfig,
+      ).toMatchObject({
+        Aliases: aliases,
+        PriceClass: "PriceClass_100",
+        DefaultRootObject: "index.html",
+        DefaultCacheBehavior: { ViewerProtocolPolicy: "redirect-to-https" },
+      });
+    });
+
+    // Library defaults: a deploy deletes the files a new build
+    // dropped, and invalidates every cached path so none is served stale.
+    it("deploys its content with pruning and a full invalidation", () => {
+      expect(deployment()).toMatchObject({ Prune: true, DistributionPaths: ["/*"] });
+    });
+
+    // Three checker regions, the fewest Route 53 accepts, for cost (see
+    // `HEALTH_CHECK_REGIONS`).
+    it("checks the site over HTTPS from the limited checker regions", () => {
+      expect(onlyResource(siteStack, "AWS::Route53::HealthCheck")).toEqual({
+        HealthCheckConfig: {
+          Type: "HTTPS",
+          FullyQualifiedDomainName: domain,
+          Port: 443,
+          ResourcePath: "",
+          EnableSNI: true,
+          FailureThreshold: 3,
+          RequestInterval: 30,
+          Inverted: false,
+          MeasureLatency: false,
+          Regions: ["us-east-1", "us-west-2", "eu-west-1"],
+        },
+      });
+    });
+  });
+
+  // Exact, and keyed by alarm name, which names the system, the component that
+  // raises the alarm and its alarm key, and is what an alert email shows. So
+  // an alarm added or lost anywhere, a library default included, fails here.
+  // The CloudFront alarms keep only the 5xx rate (see `system.ts`), and the
+  // topics have no delivery-failure alarms.
+  it("raises only the cert-expiry, 5xx and health-check alarms, for every system", () => {
+    const alarms = STACK_NAMES.flatMap((name) =>
+      Object.values(
+        stackTemplate(app, name).findResources("AWS::CloudWatch::Alarm") as Record<
+          string,
+          { Properties: { AlarmName: string; Namespace: string; MetricName: string } }
+        >,
+      ).map(({ Properties: p }) => `${p.AlarmName}: ${p.Namespace}/${p.MetricName}`),
+    );
+    expect(alarms.sort()).toEqual(
+      SYSTEMS.flatMap(({ key }) => {
+        const stack = (kind: string) => `jason-duffett-net-${key ? `${key}-` : ""}${kind}-stack`;
+        const system = key ? `jasonduffett-net/${key}` : "jasonduffett-net";
+        return [
+          `${stack("cert")}/${system}/cert/days-to-expiry: AWS/CertificateManager/DaysToExpiry`,
+          `${stack("cdn-alarms")}/${system}/cdn-alarms/error-rate: AWS/CloudFront/5xxErrorRate`,
+          `${stack("cdn-alarms")}/${system}/health-check-alarms/health-check-status: AWS/Route53/HealthCheckStatus`,
+        ];
+      }).sort(),
+    );
   });
 
   describe("alarm routing", () => {
@@ -438,23 +575,11 @@ describe("app synthesis", () => {
     });
   });
 
-  describe("subsite delegation", () => {
-    it("gives every subsite a delegated child zone under the parent", () => {
-      const dns = stackTemplate(app, "JasonDuffettNetDnsStack");
-      // The parent zone plus one delegated child per subsite. Both the child
-      // zone and its NS record in the parent must be present for the subdomain
-      // to resolve without a manual name-server handoff.
-      expect(Object.keys(dns.findResources("AWS::Route53::HostedZone")).length).toBe(
-        1 + SUBSITES.length,
-      );
-    });
-  });
-
   describe("cross-account delegation", () => {
     // Exact on purpose: a wrong name server takes the subdomain offline, or
     // hands it to whoever controls that server.
     it("delegates institute.jasonduffett.net to its zone's four name servers", () => {
-      stackTemplate(app, "JasonDuffettNetDnsStack").hasResourceProperties(
+      stackTemplate(app, "JasonDuffettNetDnsStack").resourcePropertiesCountIs(
         "AWS::Route53::RecordSet",
         {
           Type: "NS",
@@ -467,156 +592,55 @@ describe("app synthesis", () => {
             "ns-870.awsdns-44.net.",
           ],
         },
+        1,
       );
     });
   });
 
-  describe.each(SUBSITES)("$subdomain subsite", ({ name, subdomain }) => {
+  describe.each(SUBSITES)("$domain subsite", ({ name, domain }) => {
     it("issues a dedicated certificate for the subdomain", () => {
-      stackTemplate(app, `JasonDuffettNet${name}CertStack`).hasResourceProperties(
+      const cert = onlyResource(
+        `JasonDuffettNet${name}CertStack`,
         "AWS::CertificateManager::Certificate",
-        {
-          DomainName: subdomain,
-        },
       );
+      expect([cert.DomainName, cert.SubjectAlternativeNames]).toEqual([domain, undefined]);
     });
 
+    // Both the child zone (pinned in "construct-path safety") and its NS record
+    // in the parent must be present for the subdomain to resolve without a
+    // manual name-server handoff.
     it("delegates the subdomain from the parent zone to the child zone", () => {
-      stackTemplate(app, "JasonDuffettNetDnsStack").hasResourceProperties(
+      stackTemplate(app, "JasonDuffettNetDnsStack").resourcePropertiesCountIs(
         "AWS::Route53::RecordSet",
-        {
-          Type: "NS",
-          Name: `${subdomain}.`,
-        },
-      );
-    });
-
-    it("monitors the subdomain with a Route 53 health check", () => {
-      stackTemplate(app, `JasonDuffettNet${name}SiteStack`).hasResourceProperties(
-        "AWS::Route53::HealthCheck",
-        {
-          HealthCheckConfig: Match.objectLike({
-            Type: "HTTPS",
-            FullyQualifiedDomainName: subdomain,
-            MeasureLatency: false,
-            Regions: HEALTH_CHECK_REGIONS,
-          }),
-        },
-      );
-    });
-
-    it("raises the cert, CloudFront and health-check alarms at apex parity", () => {
-      // Cert expiry alarm lives with the cert (us-east-1).
-      stackTemplate(app, `JasonDuffettNet${name}CertStack`).hasResourceProperties(
-        "AWS::CloudWatch::Alarm",
-        Match.objectLike({ MetricName: "DaysToExpiry", Namespace: "AWS/CertificateManager" }),
-      );
-
-      // CloudFront + health-check alarms live together in the us-east-1 alarm stack.
-      const alarms = stackTemplate(app, `JasonDuffettNet${name}CdnAlarmsStack`);
-      alarms.resourcePropertiesCountIs(
-        "AWS::CloudWatch::Alarm",
-        { Namespace: "AWS/CloudFront" },
+        { Type: "NS", Name: `${domain}.` },
         1,
-      );
-      alarms.hasResourceProperties(
-        "AWS::CloudWatch::Alarm",
-        Match.objectLike({ MetricName: "5xxErrorRate", Namespace: "AWS/CloudFront" }),
-      );
-      alarms.hasResourceProperties(
-        "AWS::CloudWatch::Alarm",
-        Match.objectLike({
-          MetricName: "HealthCheckStatus",
-          Namespace: "AWS/Route53",
-        }),
       );
     });
 
     it("owns a dedicated alert topic with an email subscription", () => {
-      const alerts = stackTemplate(app, `JasonDuffettNet${name}UsEast1AlertsStack`);
-      alerts.resourceCountIs("AWS::SNS::Topic", 1);
-      alerts.hasResourceProperties(
-        "AWS::SNS::Subscription",
-        Match.objectLike({ Protocol: "email", Endpoint: "alerts@example.invalid" }),
-      );
-    });
-
-    it("serves its own content from a distribution aliased to the subdomain", () => {
-      stackTemplate(app, `JasonDuffettNet${name}SiteStack`).hasResourceProperties(
-        "AWS::CloudFront::Distribution",
-        {
-          DistributionConfig: Match.objectLike({
-            Aliases: [subdomain],
-            DefaultRootObject: "index.html",
-          }),
-        },
-      );
+      const alerts = `JasonDuffettNet${name}UsEast1AlertsStack`;
+      stackTemplate(app, alerts).resourceCountIs("AWS::SNS::Topic", 1);
+      expect(onlyResource(alerts, "AWS::SNS::Subscription")).toMatchObject({
+        Protocol: "email",
+        Endpoint: ALERT_EMAIL,
+      });
     });
   });
 
   describe("budget", () => {
     it("limits monthly spend to 6 USD", () => {
-      stackTemplate(app, "JasonDuffettNetUsEast1AlertsStack").hasResourceProperties(
-        "AWS::Budgets::Budget",
-        {
-          Budget: Match.objectLike({
-            BudgetLimit: { Amount: 6, Unit: "USD" },
-            BudgetType: "COST",
-            TimeUnit: "MONTHLY",
-          }),
-        },
-      );
-    });
-
-    it("lets AWS Budgets publish to the alerts topic", () => {
-      const template = stackTemplate(app, "JasonDuffettNetUsEast1AlertsStack");
-      for (const Sid of ["AllowBudgetsPublish", "AllowPublishThroughSSLOnly"]) {
-        template.hasResourceProperties("AWS::SNS::TopicPolicy", {
-          PolicyDocument: { Statement: Match.arrayWith([Match.objectLike({ Sid })]) },
-        });
-      }
-    });
-  });
-
-  describe("health check", () => {
-    it("polls the apex from the limited checker regions only", () => {
-      stackTemplate(app, "JasonDuffettNetSiteStack").hasResourceProperties(
-        "AWS::Route53::HealthCheck",
-        { HealthCheckConfig: Match.objectLike({ Regions: HEALTH_CHECK_REGIONS }) },
-      );
-    });
-  });
-
-  describe("alert topics", () => {
-    it("creates no SNS delivery-failure alarms in any stack", () => {
-      for (const name of STACK_NAMES) {
-        stackTemplate(app, name).resourcePropertiesCountIs(
-          "AWS::CloudWatch::Alarm",
-          { Namespace: "AWS/SNS" },
-          0,
-        );
-      }
-    });
-  });
-
-  describe("CDN alarms", () => {
-    it("alarms on the apex 5xx error rate only", () => {
-      const alarms = stackTemplate(app, "JasonDuffettNetCdnAlarmsStack");
-      alarms.resourcePropertiesCountIs(
-        "AWS::CloudWatch::Alarm",
-        { Namespace: "AWS/CloudFront" },
-        1,
-      );
-      alarms.hasResourceProperties("AWS::CloudWatch::Alarm", {
-        MetricName: "5xxErrorRate",
-        Namespace: "AWS/CloudFront",
+      const budget = onlyResource("JasonDuffettNetUsEast1AlertsStack", "AWS::Budgets::Budget");
+      expect(budget.Budget).toMatchObject({
+        BudgetLimit: { Amount: 6, Unit: "USD" },
+        BudgetType: "COST",
+        TimeUnit: "MONTHLY",
       });
     });
   });
 });
 
 describe("sameRegionTopicActions", () => {
-  const app = new App();
+  const app = testScope();
   const inRegion = (region: string) => new Stack(app, region, { env: { region } });
   const edge = new Topic(inRegion("us-east-1"), "Alerts");
   const site = new Topic(inRegion("eu-west-2"), "Alerts");

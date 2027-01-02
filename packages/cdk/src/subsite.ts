@@ -1,10 +1,5 @@
-import { Duration, type Stack } from "aws-cdk-lib";
-import {
-  FunctionCode,
-  FunctionEventType,
-  PriceClass,
-  ViewerProtocolPolicy,
-} from "aws-cdk-lib/aws-cloudfront";
+import { Duration, RemovalPolicy, type Stack } from "aws-cdk-lib";
+import { FunctionCode, FunctionEventType, ViewerProtocolPolicy } from "aws-cdk-lib/aws-cloudfront";
 import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import { Source } from "aws-cdk-lib/aws-s3-deployment";
 
@@ -47,7 +42,8 @@ import {
  * each subdomain is brand new — so this only answers the consent endpoint
  * (`consent-endpoint.ts`) and does the pretty-URL rewrite that Eleventy's
  * directory-style output needs (`/privacy/` → `/privacy/index.html`).
- * `defaultRootObject` already covers the bare `/`.
+ * The distribution's default root object (`index.html`, the library default)
+ * already covers the bare `/`.
  */
 export const SUBSITE_REQUEST_FUNCTION_CODE = `
 ${CONSENT_FUNCTION_CODE}
@@ -163,6 +159,8 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
       bucket: at.relative(
         "bucket",
         createBucketBuilder()
+          .versioned(true)
+          .removalPolicy(RemovalPolicy.RETAIN)
           .serverAccessLogs(ACCESS_LOGS)
           .lifecycleRules([{ noncurrentVersionExpiration: Duration.days(30) }]),
       ),
@@ -172,8 +170,6 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
           .comment(subdomain)
           .domainNames([subdomain])
           .certificate(certificate)
-          .defaultRootObject("index.html")
-          .priceClass(PriceClass.PRICE_CLASS_100)
           .accessLogs(ACCESS_LOGS)
           .responseHeaders(responseHeaders)
           .origin(bucket.map((b) => S3BucketOrigin.withOriginAccessControl(b)))
@@ -211,9 +207,7 @@ export function createSubsite(stacks: SubsiteStacks, options: SubsiteOptions) {
       deploy: createBucketDeploymentBuilder()
         .sources([Source.asset(siteContentPath)])
         .destinationBucket(bucket)
-        .distribution(distribution)
-        .distributionPaths(["/*"])
-        .prune(true),
+        .distribution(distribution),
     },
     {
       zone: [],
