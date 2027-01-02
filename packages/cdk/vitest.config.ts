@@ -17,10 +17,10 @@ export default defineConfig({
       // regression in it moves the package number far enough to trip these.
       // (naomi needs per-module floors instead; see its config for why.)
       thresholds: {
-        statements: 95,
-        branches: 82,
+        statements: 98,
+        branches: 92,
         functions: 97,
-        lines: 95,
+        lines: 98,
       },
     },
   },
