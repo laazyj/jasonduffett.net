@@ -50,6 +50,12 @@
           },
           {
             "env": "CDK_DEFAULT_REGION"
+          },
+          {
+            "env": "AWS_PROFILE"
+          },
+          {
+            "runtime": "cat ~/.cdk.json 2>/dev/null || true"
           }
         ],
         "outputs": [

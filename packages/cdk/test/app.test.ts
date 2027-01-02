@@ -657,3 +657,12 @@ describe("sameRegionTopicActions", () => {
     );
   });
 });
+
+// `buildApp` reads the settings before it builds anything (see `settings.ts`).
+describe("deploy settings", () => {
+  it("fail synth when the credentials are for another account", () => {
+    expect(() =>
+      testApp({ env: { CDK_DEFAULT_ACCOUNT: "222222222222", ALERT_EMAIL: "a@example.invalid" } }),
+    ).toThrow(/credentials are for account 222222222222/);
+  });
+});

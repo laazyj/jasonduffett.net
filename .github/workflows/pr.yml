@@ -86,7 +86,11 @@ jobs:
         env:
           CDK_DEFAULT_ACCOUNT: ${{ steps.aws.outputs.aws-account-id }}
           CDK_DEFAULT_REGION: ${{ env.AWS_REGION }}
-        run: GITHUB_SHA="$(git rev-parse HEAD^)" npm run cdk:synth
+          # Synth checks the credentials are for this account (packages/cdk/src/settings.ts).
+          DEPLOY_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+        run: >-
+          GITHUB_SHA="$(git rev-parse HEAD^)" npm run cdk:synth --
+          --context "jasonduffett.net:account=$DEPLOY_ACCOUNT"
 
       # Posts a single sticky PR comment with a collapsible, colour-coded diff
       # per stack. Pinned to the v2.0.9 commit SHA (third-party action in an

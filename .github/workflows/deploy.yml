@@ -97,7 +97,11 @@ jobs:
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
           CDK_DEFAULT_ACCOUNT: ${{ steps.aws.outputs.aws-account-id }}
           CDK_DEFAULT_REGION: ${{ env.AWS_REGION }}
-        run: npm run cdk:deploy -- --excludeTaskDependencies --require-approval never
+          # Synth checks the credentials are for this account (packages/cdk/src/settings.ts).
+          DEPLOY_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+        run: >-
+          npm run cdk:deploy -- --excludeTaskDependencies --require-approval never
+          --context "jasonduffett.net:account=$DEPLOY_ACCOUNT"
 
       - name: smoke test
         env:

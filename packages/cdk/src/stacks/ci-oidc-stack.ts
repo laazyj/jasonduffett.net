@@ -36,8 +36,8 @@ export function addCiOidc(stack: Stack, options: CiOidcOptions): void {
   const { githubOwner: owner, githubRepo: repo } = options;
   // Scoped to this stack's account: the app deploys into one account, and a
   // `*` account would let these roles reach any account whose bootstrap roles
-  // trust this one (`cdk bootstrap --trust`). In an env-agnostic synth
-  // `stack.account` is a token that resolves to `AWS::AccountId` at deploy time.
+  // trust this one (`cdk bootstrap --trust`). The app always names the account;
+  // in a stack without one, `stack.account` resolves to `AWS::AccountId`.
   const bootstrapRole = (kind: string) =>
     `arn:aws:iam::${stack.account}:role/cdk-${qualifier}-${kind}-role-*`;
 

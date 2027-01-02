@@ -11,6 +11,7 @@ import { BUILD_SCOPE, at, combine, compose, ref } from "@composurecdk/core";
 import { createNsRecordBuilder, type HostedZoneBuilderResult } from "@composurecdk/route53";
 import { topicPolicyConflictPolicy, type TopicBuilderResult } from "@composurecdk/sns";
 
+import { readSettings } from "./settings.js";
 import { addCiOidc } from "./stacks/ci-oidc-stack.js";
 import { createSubsite, type SubsiteStacks } from "./subsite.js";
 import { createSystem } from "./system.js";
@@ -54,14 +55,15 @@ export type SubsiteKey = (typeof SUBSITE_KEYS)[number];
 export const pascal = (key: string) => key[0].toUpperCase() + key.slice(1);
 
 export interface BuildAppOptions {
-  /** AWS account ID. `undefined` produces an env-agnostic synth (cdk's default). */
-  readonly account: string | undefined;
+  /**
+   * The environment the deploy settings come from: `ALERT_EMAIL`, and
+   * `CDK_DEFAULT_ACCOUNT` (see `readSettings`).
+   */
+  readonly env: Readonly<Record<string, string | undefined>>;
   /** Directory whose contents are uploaded to the site bucket. */
   readonly siteContentPath: string;
   /** Directory whose contents are uploaded to each subsite's bucket, by subsite key. */
   readonly subsiteContentPaths: Record<SubsiteKey, string>;
-  /** Email address subscribed to both alarm topics. */
-  readonly alertEmail: string;
   /**
    * App context. The cdk CLI passes `cdk.json`'s itself; tests pass the same
    * file's, so both synthesize under the same feature flags.
@@ -91,13 +93,13 @@ export const sameRegionTopicActions = (topics: readonly ITopic[]) => {
  * to snapshot the same wiring CDK actually deploys.
  */
 export function buildApp({
-  account,
+  env,
   siteContentPath,
   subsiteContentPaths,
-  alertEmail,
   context,
 }: BuildAppOptions): App {
   const app = new App({ context });
+  const { account, alertEmail } = readSettings(env, (key) => app.node.tryGetContext(key));
 
   // CloudFormation stores template text as ASCII and transliterates anything
   // else to `?` at deploy time, so the deployed template never matches the
@@ -294,16 +296,11 @@ export function buildApp({
 // Synth only when invoked as the cdk app entry. Importing from tests doesn't
 // trigger synth — keeps the wiring in one file without side-effecting on import.
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const alertEmail = process.env.ALERT_EMAIL;
-  if (!alertEmail) {
-    throw new Error("ALERT_EMAIL is required, e.g. `export ALERT_EMAIL=you@example.com`.");
-  }
   buildApp({
-    account: process.env.CDK_DEFAULT_ACCOUNT,
+    env: process.env,
     siteContentPath: resolve(import.meta.dirname, "..", "..", "site", "dist"),
     subsiteContentPaths: Object.fromEntries(
       SUBSITE_KEYS.map((key) => [key, resolve(import.meta.dirname, "..", "..", key, "dist")]),
     ) as Record<SubsiteKey, string>,
-    alertEmail,
   }).synth();
 }

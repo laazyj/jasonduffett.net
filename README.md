@@ -241,9 +241,24 @@ and served immutable.
 Pushes to `main` deploy automatically — see [Continuous deployment](#continuous-deployment)
 below. The manual flow here is the fallback for emergencies or first-time bootstrap.
 
-The CDK app uses the standard `CDK_DEFAULT_ACCOUNT` / `CDK_DEFAULT_REGION` environment
-variables, plus `ALERT_EMAIL` (the address subscribed to both alarm topics — synth fails
-if it is unset). Authenticate with the target AWS account first (e.g.
+The CDK app needs two settings, and synth fails, saying how to set them, if either is
+missing:
+
+- **The account to deploy to**, as the `jasonduffett.net:account` context value. Set it
+  once in `~/.cdk.json`, so every cdk command gets it:
+
+  ```json
+  { "context": { "jasonduffett.net:account": "123456789012" } }
+  ```
+
+  or pass `--context jasonduffett.net:account=123456789012` after `--` on each command.
+  The credentials must be for that account, so a deploy under the wrong profile fails at
+  synth instead of building the system in another account. Without credentials, synth
+  still works.
+
+- **`ALERT_EMAIL`**, the address subscribed to both alarm topics.
+
+Authenticate with the target AWS account first (e.g.
 `aws sso login --profile jasonduffett.net`, then `export AWS_PROFILE=jasonduffett.net`
 for the rest of the shell), then:
 
@@ -321,7 +336,7 @@ waits for approval. Do this **before** deploying the OIDC stack: the deploy role
 job that names this environment, and GitHub creates an unprotected one the first time a
 workflow names it.
 
-Then deploy the OIDC stack locally:
+Then deploy the OIDC stack locally, with the account set as in [Deploying](#deploying):
 
 ```sh
 ALERT_EMAIL=you@example.com npm run cdk:deploy:stack -- JasonDuffettNetCiOidcStack
@@ -337,6 +352,8 @@ whenever `packages/cdk/src/stacks/ci-oidc-stack.ts` changes. Configure GitHub:
   - `ALERT_EMAIL` — same address used for the alarm topics.
   - `INDEXNOW_KEY` — the IndexNow key (matches `packages/site/static/<key>.txt`).
 - **Repository variables** (same page → Variables tab):
+  - `AWS_ACCOUNT_ID` — the 12-digit account the stacks deploy to. A repository variable,
+    not a `production` one, because the PR diff job doesn't use that environment.
   - `GA_MEASUREMENT_ID` — `G-XXXXXXXXXX` (public; not a secret).
   - `CLARA_GA_MEASUREMENT_ID` / `NAOMI_GA_MEASUREMENT_ID` — the subsites' own GA4
     properties. Leave either unset to ship that subsite without analytics.
